@@ -1,0 +1,168 @@
+---
+---
+
+<section id="soul-hero">
+	<div id="soul-orb-wrap">
+		<div id="soul-orb"></div>
+		<div id="soul-ring"></div>
+		<div id="soul-label"></div>
+	</div>
+	<div id="soul-strip-wrap">
+		<div class="section-label" title="Hue = work domain · Saturation = focus intensity · Lightness = vitality. Each bar is one breath.">soul</div>
+		<canvas id="color-strip-canvas"></canvas>
+		<div id="strip-tooltip" class="hidden"></div>
+	</div>
+</section>
+
+<style>
+	#soul-hero { display:flex; flex-direction:column; align-items:center; gap:24px; margin-bottom:0; }
+
+	#soul-orb-wrap { position:relative; display:flex; flex-direction:column; align-items:center; gap:16px; }
+	#soul-orb {
+		width:90px; height:90px; border-radius:50%;
+		transition:0.8s;
+		animation:breathe 4s ease-in-out infinite;
+	}
+	#soul-ring {
+		position:absolute; top:-10px; left:50%; transform:translateX(-50%);
+		width:110px; height:110px; border-radius:50%;
+		border:1px solid transparent;
+		animation:ringRotate 20s linear infinite;
+	}
+	@keyframes breathe {
+		0%,100% { transform:scale(1); opacity:1; }
+		50% { transform:scale(1.03); opacity:0.92; }
+	}
+	@keyframes ringRotate { from{transform:translateX(-50%) rotate(0deg)} to{transform:translateX(-50%) rotate(360deg)} }
+
+	#soul-label { width:120px; }
+	.soul-row { display:flex; align-items:baseline; gap:6px; font-size:13px; line-height:2.2; }
+	:global(.sk) { color:var(--dim); width:14px; flex-shrink:0; text-align:right; }
+	:global(.sv-num) { color:var(--text); min-width:32px; }
+
+	#soul-strip-wrap { position:relative; width:100%; }
+	#color-strip-canvas {
+		width:100%; height:60px; border-radius:6px; display:block; cursor:crosshair;
+		box-shadow:0 8px 40px #00000060;
+	}
+	#strip-tooltip {
+		position:absolute; top:-52px; transform:translateX(-50%);
+		background:#0d0c1a; color:var(--text); padding:8px 16px; border-radius:6px;
+		font-size:12px; white-space:pre; pointer-events:none;
+		border:1px solid var(--card-border); z-index:10;
+		box-shadow:0 8px 24px #00000080;
+	}
+
+	@media(max-width:480px) {
+		#soul-orb { width:72px; height:72px; }
+		#soul-ring { width:92px; height:92px; }
+	}
+</style>
+
+<script>
+	import { $agentData } from '../lib/stores';
+	import { domainLabel, focusLabel, vitalityLabel, oklchA, oklchRaw, oklchRawA } from '../lib/parser';
+	import type { AnimaTick } from '../lib/types';
+
+	const orb = document.getElementById('soul-orb')!;
+	const ring = document.getElementById('soul-ring')!;
+	const label = document.getElementById('soul-label')!;
+	const canvas = document.getElementById('color-strip-canvas') as HTMLCanvasElement;
+	const tooltip = document.getElementById('strip-tooltip')!;
+
+	function renderSoul(head: AnimaTick, accent: string) {
+		const [h, s, l] = head.hsl;
+		const c = oklchRaw(h, s, l);
+		const cd = oklchRaw(h, Math.max(10, s - 10), Math.max(10, l - 25));
+		const cDeep = oklchRaw(h, Math.max(5, s), 5);
+
+		orb.style.background = `radial-gradient(circle at 38% 32%, ${c}, ${cd} 70%, ${cDeep} 100%)`;
+		orb.style.boxShadow = `
+			0 0 60px ${oklchA(head, 0.3)},
+			0 0 120px ${oklchA(head, 0.12)},
+			inset 0 0 40px ${oklchA(head, 0.15)},
+			inset -8px -8px 20px ${oklchA(head, 0.1)}`;
+
+		ring.style.borderColor = oklchRawA(h, s, l, 0.15);
+		ring.style.boxShadow = `0 0 20px ${oklchRawA(h, s, l, 0.06)}`;
+
+		const domain = domainLabel(h, s);
+		const focus = focusLabel(s);
+		const vitality = vitalityLabel(l);
+
+		label.innerHTML = `
+			<div class="soul-row"><span class="sk">h</span><span class="sv-num">${h}\u00b0 </span><em>${domain}</em></div>
+			<div class="soul-row"><span class="sk">s</span><span class="sv-num">${s}% </span><em>${focus}</em></div>
+			<div class="soul-row"><span class="sk">l</span><span class="sv-num">${l}% </span><em>${vitality}</em></div>`;
+	}
+
+	function renderStrip(ticks: AnimaTick[]) {
+		const dpr = window.devicePixelRatio || 1;
+		const rect = canvas.getBoundingClientRect();
+		canvas.width = rect.width * dpr;
+		canvas.height = rect.height * dpr;
+		const ctx = canvas.getContext('2d')!;
+		ctx.scale(dpr, dpr);
+		const w = rect.width, h = rect.height;
+
+		ctx.fillStyle = '#08071a';
+		ctx.fillRect(0, 0, w, h);
+
+		if (!ticks.length) return;
+		const gap = 3;
+		const sw = (w - gap * (ticks.length - 1)) / ticks.length;
+
+		ticks.forEach((t, i) => {
+			const x = i * (sw + gap);
+			const [hue, sat, lit] = t.hsl;
+
+			// Canvas 2D doesn't support oklch — use hsl with raw values
+			// (new saturation from dominance ratio is already meaningful 25-100%)
+			const grad = ctx.createLinearGradient(x, 0, x, h);
+			grad.addColorStop(0, `hsl(${hue}, ${sat}%, ${Math.min(lit + 10, 75)}%)`);
+			grad.addColorStop(1, `hsl(${hue}, ${Math.max(sat - 15, 10)}%, ${Math.max(lit - 20, 12)}%)`);
+			ctx.fillStyle = grad;
+
+			const r = 3;
+			ctx.beginPath();
+			ctx.roundRect(x, 0, sw, h, r);
+			ctx.fill();
+
+			// Head swatch: vivid glow
+			if (i === ticks.length - 1) {
+				const gs = Math.min(sat + 15, 95), gl = Math.min(lit + 8, 80);
+				ctx.shadowColor = `hsl(${hue}, ${gs}%, ${Math.max(gl - 10, 30)}%)`;
+				ctx.shadowBlur = 14;
+				ctx.fillStyle = `hsl(${hue}, ${gs}%, ${gl}%)`;
+				ctx.beginPath();
+				ctx.roundRect(x, 0, sw, h, r);
+				ctx.fill();
+				ctx.shadowBlur = 0;
+			}
+		});
+
+		// Tooltip on hover
+		canvas.onmousemove = (e: MouseEvent) => {
+			const cr = canvas.getBoundingClientRect();
+			const mx = e.clientX - cr.left;
+			const idx = Math.floor(mx / (sw + gap));
+			if (idx >= 0 && idx < ticks.length) {
+				const t = ticks[idx];
+				tooltip.classList.remove('hidden');
+				tooltip.textContent = `t${t.n}  ${t.hsl.join('.')}${t.aim ? '\n\u2192 ' + t.aim : ''}`;
+				tooltip.style.left = (idx * (sw + gap) + sw / 2) + 'px';
+			}
+		};
+		canvas.onmouseleave = () => tooltip.classList.add('hidden');
+	}
+
+	$agentData.subscribe((data) => {
+		if (!data) return;
+		const { hdr, ticks } = data;
+		const head = ticks[ticks.length - 1];
+		if (!head) return;
+		const accent = hdr.accent || '#59ee77';
+		renderSoul(head, accent);
+		renderStrip(ticks);
+	});
+</script>

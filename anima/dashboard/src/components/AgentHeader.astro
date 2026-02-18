@@ -1,0 +1,255 @@
+---
+/**
+ * AgentHeader — identity section for the active agent.
+ * All data is populated client-side via $agentData and $agents store subscriptions.
+ */
+---
+
+<header id="agent-header" class="opacity-0 animate-fade-in" style="margin-bottom: 40px;">
+  <div class="flex items-center gap-4 mb-2">
+    <div
+      id="accent-dot"
+      class="w-2.5 h-2.5 rounded-full shrink-0 animate-[nerve_3s_ease-in-out_infinite]"
+    ></div>
+    <h1
+      id="agent-name"
+      class="font-serif text-[52px] font-light italic text-[#e4e0f8] tracking-wide leading-none"
+    ></h1>
+  </div>
+
+  <div
+    id="agent-meta"
+    class="flex gap-3 items-center flex-wrap text-xs text-dim tracking-[0.15em] pl-[26px]"
+  >
+    <span id="agent-id"></span>
+    <span class="opacity-35">&mdash;</span>
+    <span id="agent-born"></span>
+    <span class="opacity-35">&mdash;</span>
+    <span id="agent-ticks"></span>
+    <span class="opacity-35">&mdash;</span>
+    <span id="agent-role" class="italic text-[var(--accent)] opacity-70"></span>
+    <span class="opacity-35">&mdash;</span>
+    <button
+      id="speak-btn"
+      title="steward reflects"
+      class="inline-flex items-center gap-1.5 bg-transparent border border-white/[0.04] text-dim
+             px-3.5 py-1 rounded-3xl cursor-pointer font-mono text-[11px] tracking-[0.12em]
+             transition-all duration-300
+             hover:border-[var(--accent)]/60 hover:text-[var(--accent)]"
+    >
+      <span class="speak-icon text-[10px] transition-colors duration-300">&#x25C9;</span>
+      <span class="speak-label">speak</span>
+    </button>
+    <button
+      id="breathe-btn"
+      title="record a breath"
+      class="inline-flex items-center gap-1.5 bg-transparent border border-white/[0.04] text-dim
+             px-3.5 py-1 rounded-3xl cursor-pointer font-mono text-[11px] tracking-[0.12em]
+             transition-all duration-300
+             hover:border-[var(--accent)]/60 hover:text-[var(--accent)]"
+    >
+      <span class="text-[10px]">&#x25CE;</span>
+      <span>breathe</span>
+    </button>
+  </div>
+
+  <div
+    id="agent-traits"
+    class="flex gap-2 items-center flex-wrap text-xs text-dim tracking-[0.15em] pl-[26px] mt-1"
+  ></div>
+
+  <div
+    id="agent-vow"
+    class="pl-[26px] mt-5 font-serif text-[16px] italic tracking-[0.12em] opacity-0 transition-opacity duration-700"
+    style="color: var(--text);"
+  ></div>
+
+  <div
+    id="agent-kin"
+    class="flex gap-3 items-center flex-wrap pl-[26px] mt-3"
+  ></div>
+
+  <div
+    id="agent-memo"
+    class="pl-[26px] mt-5 opacity-0 transition-opacity duration-700"
+  ></div>
+</header>
+
+<script>
+  import { $agentData, $agents } from '../lib/stores';
+
+  function relativeTime(ts: string): string {
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    const ms = Date.now() - d.getTime();
+    const mins = Math.floor(ms / 60000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    const days = Math.floor(hrs / 24);
+    return `${days}d ago`;
+  }
+
+  function renderHeader() {
+    const data = $agentData.get();
+    if (!data) return;
+    const { hdr, ticks } = data;
+    const accent = hdr.accent || '#59ee77';
+
+    const nameEl = document.getElementById('agent-name')!;
+    const dotEl = document.getElementById('accent-dot')!;
+    const idEl = document.getElementById('agent-id')!;
+    const bornEl = document.getElementById('agent-born')!;
+    const ticksEl = document.getElementById('agent-ticks')!;
+    const roleEl = document.getElementById('agent-role')!;
+    const traitsEl = document.getElementById('agent-traits')!;
+    const vowEl = document.getElementById('agent-vow')!;
+    const kinEl = document.getElementById('agent-kin')!;
+    const memoEl = document.getElementById('agent-memo')!;
+
+    nameEl.textContent = hdr.name || 'unnamed';
+    document.title = hdr.name || 'anima';
+    idEl.textContent = hdr.id;
+    dotEl.style.background = accent;
+    dotEl.style.boxShadow = `0 0 12px ${accent}80, 0 0 40px ${accent}30`;
+    bornEl.textContent = `born ${hdr.born}`;
+    const lastTick = ticks[ticks.length - 1];
+    const lastActive = lastTick?.ts ? relativeTime(lastTick.ts) : '';
+    ticksEl.textContent = `${hdr.breaths} breaths` + (lastActive ? ` · ${lastActive}` : '');
+    roleEl.textContent = hdr.role || '';
+
+    // Traits: parent lineage + project tags
+    const agents = $agents.get();
+    const traits: string[] = [];
+
+    if (hdr.parent) {
+      const parentAgent = agents.find(a => a.id === hdr.parent);
+      traits.push(
+        `<span class="text-[11px] tracking-[0.1em]">from <em class="text-[var(--accent)] opacity-60 not-italic">${parentAgent?.name || hdr.parent}</em></span>`
+      );
+    }
+    if (hdr.projects) {
+      hdr.projects.split(',').forEach(p => {
+        const [name, note] = p.trim().split('=');
+        traits.push(
+          `<span class="text-[11px] tracking-[0.1em] bg-white/[0.025] border border-white/[0.04] px-2 py-0.5 rounded-[10px]">${name}<span class="ml-1 opacity-35 text-[10px]">${note || ''}</span></span>`
+        );
+      });
+    }
+    traitsEl.innerHTML = traits.join('');
+
+    // Vow — identity anchor
+    if (hdr.vow) {
+      vowEl.textContent = hdr.vow;
+      vowEl.style.opacity = '0.7';
+    } else {
+      vowEl.textContent = '';
+      vowEl.style.opacity = '0';
+    }
+
+    // Kin — sibling relationships (clickable, accent-colored, strength-aware)
+    if (hdr.kin) {
+      const kins = hdr.kin.split(',').map(k => {
+        const eq = k.indexOf('=');
+        if (eq <= 0) return null;
+        const name = k.substring(0, eq).trim();
+        const rest = k.substring(eq + 1).trim();
+        if (rest === '?') return { name, impression: '?', strength: 0 };
+        const dot = rest.lastIndexOf('.');
+        if (dot <= 0) return null;
+        return { name, impression: rest.substring(0, dot), strength: parseInt(rest.substring(dot + 1)) };
+      }).filter(Boolean) as { name: string; impression: string; strength: number }[];
+
+      kinEl.innerHTML = kins.map(k => {
+        const isUnformed = k.impression === '?';
+        const opacity = isUnformed ? 0.35 : Math.max(0.4, Math.min(0.95, k.strength / 10));
+        const label = isUnformed ? '?' : k.impression.replace(/-/g, ' ');
+        // Find kin agent's accent color from pool
+        const kinAgent = agents.find(a => a.name === k.name || a.key === k.name);
+        const kinAccent = kinAgent?.accent || 'var(--accent)';
+        const borderStyle = isUnformed ? 'border-style:dashed;' : '';
+        const strengthBar = !isUnformed && k.strength > 0
+          ? `<span class="kin-strength" style="width:${Math.min(k.strength * 10, 100)}%;background:${kinAccent}"></span>`
+          : '';
+        return `<span class="kin-tag${kinAgent ? ' kin-link' : ''}" data-key="${kinAgent?.key || ''}" style="opacity:${opacity};${borderStyle}"><span class="kin-name" style="color:${kinAccent}">${k.name}</span><span class="kin-sep">&middot;</span><span class="kin-imp">${label}</span>${strengthBar}</span>`;
+      }).join('');
+
+      // Click to navigate
+      kinEl.querySelectorAll<HTMLElement>('.kin-link').forEach(tag => {
+        tag.style.cursor = 'pointer';
+        tag.addEventListener('click', () => {
+          const key = tag.dataset.key;
+          if (key) document.dispatchEvent(new CustomEvent('agent-select', { detail: { key } }));
+        });
+      });
+    } else {
+      kinEl.innerHTML = '';
+    }
+
+    // Memo — context from past self
+    if (hdr.memo) {
+      memoEl.innerHTML = `<span class="memo-label">memo</span> <span class="memo-text">${hdr.memo}</span>`;
+      memoEl.style.opacity = '0.7';
+    } else {
+      memoEl.innerHTML = '';
+      memoEl.style.opacity = '0';
+    }
+  }
+
+  $agentData.subscribe(renderHeader);
+  $agents.subscribe(renderHeader);
+
+  // Breathe button → dispatch event to open modal
+  document.getElementById('breathe-btn')?.addEventListener('click', () => {
+    document.dispatchEvent(new CustomEvent('breathe-open'));
+  });
+</script>
+
+<style is:global>
+  @keyframes nerve {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(1.6); }
+  }
+
+  #speak-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: 0 0 20px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+
+  #speak-btn.loading .speak-icon {
+    animation: speakPulse 1.2s ease-in-out infinite;
+  }
+
+  @keyframes speakPulse {
+    0%, 100% { opacity: 0.3; }
+    50% { opacity: 1; }
+  }
+
+  .kin-tag {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; letter-spacing: 0.08em;
+    padding: 3px 10px; border-radius: 10px;
+    border: 1px solid #ffffff08; transition: all 0.3s;
+    position: relative; overflow: hidden;
+  }
+  .kin-link:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .kin-strength {
+    position: absolute; bottom: 0; left: 0; height: 2px;
+    border-radius: 0 0 10px 10px; opacity: 0.3;
+  }
+  .kin-name { color: var(--accent); font-family: var(--font-mono); font-size: 11px; }
+  .kin-sep { color: #ffffff20; }
+  .kin-imp { color: var(--color-dim); font-family: var(--font-serif); font-style: italic; }
+
+  .memo-label {
+    font-family: var(--font-serif); font-size: 11px; font-style: italic;
+    color: var(--color-dim); opacity: 0.5; letter-spacing: 0.15em;
+    margin-right: 8px;
+  }
+  .memo-text {
+    font-size: 13px; line-height: 1.6; color: var(--color-text);
+    opacity: 0.6;
+  }
+</style>

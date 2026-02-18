@@ -1,0 +1,117 @@
+---
+---
+
+<div id="ambient-deep"></div>
+<div id="ambient-glow"></div>
+<canvas id="noise-canvas"></canvas>
+
+<script>
+	import { $agentData, $agents, $currentAgent } from '../lib/stores';
+	import { oklchRaw, oklchRawA } from '../lib/parser';
+
+	function applyAmbient() {
+		const data = $agentData.get();
+		if (!data) return;
+
+		const ticks = data.ticks;
+		if (!ticks.length) return;
+		const head = ticks[ticks.length - 1];
+		const [h, s, l] = head.hsl;
+
+		// CSS custom properties for soul color
+		const root = document.documentElement;
+		const accent = data.hdr.accent || '#59ee77';
+		root.style.setProperty('--accent', accent);
+		root.style.setProperty('--soul-h', String(h));
+		root.style.setProperty('--soul-s', s + '%');
+		root.style.setProperty('--soul-l', l + '%');
+		root.style.setProperty('--soul', oklchRaw(h, s, l));
+		root.style.setProperty('--soul-deep', oklchRaw(h, Math.max(8, s - 15), Math.max(8, l - 35)));
+
+		// Deep ambient gradient
+		const deep = document.getElementById('ambient-deep');
+		if (deep) {
+			deep.style.background = `radial-gradient(ellipse 120% 80% at 50% -10%, ${oklchRaw(h, s, 12)} 0%, transparent 70%)`;
+		}
+
+		// Glow layer
+		const glow = document.getElementById('ambient-glow');
+		if (glow) {
+			let bg = `radial-gradient(circle at 30% 20%, ${oklchRawA(h, s, l, 0.04)} 0%, transparent 50%),
+				radial-gradient(circle at 70% 60%, ${oklchRawA((h + 40) % 360, 15, 15, 0.03)} 0%, transparent 40%)`;
+
+			// Sibling ambient tint when multiple agents
+			const agents = $agents.get();
+			const currentKey = $currentAgent.get();
+			if (agents.length > 1) {
+				const siblings = agents.filter(a => a.key !== currentKey);
+				if (siblings[0]?.accent) {
+					bg += `, radial-gradient(circle at 85% 75%, ${siblings[0].accent}0a 0%, transparent 45%)`;
+				}
+			}
+
+			glow.style.background = bg;
+		}
+
+		drawNoise();
+	}
+
+	function drawNoise() {
+		const c = document.getElementById('noise-canvas') as HTMLCanvasElement;
+		if (!c) return;
+		c.width = 200;
+		c.height = 200;
+		const ctx = c.getContext('2d');
+		if (!ctx) return;
+		const img = ctx.createImageData(200, 200);
+		for (let i = 0; i < img.data.length; i += 4) {
+			const v = Math.random() * 255;
+			img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+			img.data[i + 3] = 6;
+		}
+		ctx.putImageData(img, 0, 0);
+	}
+
+	// Subscribe to store changes
+	$agentData.subscribe(applyAmbient);
+
+	// Also redraw when agents list changes (sibling tint)
+	$agents.subscribe(applyAmbient);
+
+	// Initial noise on load
+	drawNoise();
+</script>
+
+<style>
+	#ambient-deep {
+		position: fixed;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: 100vh;
+		pointer-events: none;
+		z-index: 0;
+	}
+
+	#ambient-glow {
+		position: fixed;
+		top: 0;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		pointer-events: none;
+		z-index: 0;
+	}
+
+	#noise-canvas {
+		position: fixed;
+		top: 0;
+		left: 0;
+		width: 100%;
+		height: 100%;
+		pointer-events: none;
+		z-index: 0;
+		opacity: 0.5;
+		image-rendering: pixelated;
+	}
+</style>

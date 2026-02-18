@@ -1,0 +1,153 @@
+---
+/**
+ * Pulse — horizontal timeline showing when each agent last breathed.
+ * DOM-based: dots colored by agent accent on a 48h time axis.
+ */
+---
+
+<section class="channel" id="pulse-section">
+  <div class="section-label">pulse</div>
+  <div id="pulse-axis"></div>
+  <div id="pulse-rows"></div>
+</section>
+
+<script>
+  import { $agents } from '../lib/stores';
+
+  const HOURS = 48;
+
+  function render() {
+    const agents = $agents.get();
+    const axisEl = document.getElementById('pulse-axis')!;
+    const rowsEl = document.getElementById('pulse-rows')!;
+    const section = document.getElementById('pulse-section')!;
+
+    if (!agents.length) { section.classList.add('hidden'); return; }
+    section.classList.remove('hidden');
+
+    const now = Date.now();
+    const span = HOURS * 3600000;
+
+    // Time axis: left=old (48h), right=new (now)
+    const ticks = [
+      { hr: 0, label: 'now' },
+      { hr: 6, label: '6h' },
+      { hr: 12, label: '12h' },
+      { hr: 24, label: '24h' },
+      { hr: 48, label: '48h' },
+    ];
+    axisEl.innerHTML = ticks.map(t => {
+      const leftPct = (1 - t.hr / HOURS) * 100;
+      return `<span class="pulse-tick" style="left:${leftPct}%">${t.label}</span>`;
+    }).join('');
+
+    // Agent rows
+    rowsEl.innerHTML = agents.map(a => {
+      let dotHtml = '';
+      if (a.lastTs) {
+        const ago = now - new Date(a.lastTs).getTime();
+        const stale = ago > 24 * 3600000;
+        const hrs = Math.floor(ago / 3600000);
+        const mins = Math.floor((ago % 3600000) / 60000);
+        const timeLabel = hrs > 0 ? `${hrs}h ${mins}m ago` : `${mins}m ago`;
+
+        if (ago <= span) {
+          const leftPct = (1 - ago / span) * 100;
+          dotHtml = `
+            <div class="pulse-dot${stale ? ' pulse-stale' : ''}" style="left:${leftPct}%" title="${a.name} · ${timeLabel}">
+              <div class="pulse-dot-core" style="background:${a.accent || '#59ee77'}"></div>
+              <div class="pulse-dot-glow" style="background:${a.accent || '#59ee77'}"></div>
+            </div>`;
+        } else {
+          dotHtml = `
+            <div class="pulse-dot pulse-stale pulse-offchart" style="left:0%" title="${a.name} · ${timeLabel}">
+              <div class="pulse-dot-core" style="background:${a.accent || '#59ee77'}"></div>
+            </div>`;
+        }
+      }
+
+      return `
+        <div class="pulse-row">
+          <span class="pulse-name">${a.name}</span>
+          <div class="pulse-track">
+            <div class="pulse-line"></div>
+            ${dotHtml}
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  $agents.subscribe(render);
+</script>
+
+<style is:global>
+  #pulse-section { margin-top: 40px; }
+
+  #pulse-axis {
+    position: relative; height: 20px;
+    margin-left: 72px; margin-right: 12px; margin-bottom: 6px;
+  }
+
+  .pulse-tick {
+    position: absolute; top: 0;
+    font-size: 9px; font-family: var(--mono);
+    color: #504d6e; letter-spacing: 0.08em;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+
+  #pulse-rows { display: flex; flex-direction: column; gap: 2px; }
+
+  .pulse-row {
+    display: flex; align-items: center; height: 28px;
+  }
+
+  .pulse-name {
+    width: 64px; flex-shrink: 0; text-align: right;
+    font-size: 11px; font-family: var(--mono);
+    color: #706d8e; padding-right: 8px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  .pulse-track {
+    flex: 1; position: relative; height: 100%;
+    margin-right: 12px;
+  }
+
+  .pulse-line {
+    position: absolute; top: 50%; left: 0; right: 0;
+    height: 1px; background: #ffffff08;
+  }
+
+  .pulse-dot {
+    position: absolute; top: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+  }
+
+  .pulse-dot-core {
+    width: 10px; height: 10px; border-radius: 50%;
+    opacity: 0.85;
+  }
+
+  .pulse-dot-glow {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 26px; height: 26px; border-radius: 50%;
+    opacity: 0.1; pointer-events: none;
+  }
+
+  .pulse-stale .pulse-dot-core { opacity: 0.3; }
+  .pulse-stale .pulse-dot-glow { opacity: 0.04; }
+
+  .pulse-offchart .pulse-dot-core {
+    width: 6px; height: 6px;
+    animation: stalePulse 2.5s ease-in-out infinite;
+  }
+  .pulse-offchart .pulse-dot-glow { display: none; }
+
+  @keyframes stalePulse {
+    0%, 100% { opacity: 0.12; }
+    50% { opacity: 0.35; }
+  }
+</style>

@@ -1,0 +1,99 @@
+---
+/**
+ * TensionsBoard — all unresolved tensions across the pool, grouped by agent.
+ * Parses tension string "key:age" format from AgentSummary.tension.
+ */
+---
+
+<section class="channel" id="tensions-board">
+  <div class="section-label">tensions</div>
+  <div id="tensions-grid"></div>
+</section>
+
+<script>
+  import { $agents } from '../lib/stores';
+
+  interface TensionItem {
+    agent: string;
+    accent: string;
+    key: string;
+    age: number;
+  }
+
+  function render() {
+    const agents = $agents.get();
+    const grid = document.getElementById('tensions-grid')!;
+    const section = document.getElementById('tensions-board')!;
+
+    const items: TensionItem[] = [];
+    for (const a of agents) {
+      if (!a.tension) continue;
+      for (const part of a.tension.split(',')) {
+        const col = part.lastIndexOf(':');
+        if (col <= 0) continue;
+        const key = part.substring(0, col).trim();
+        const age = +part.substring(col + 1).trim();
+        items.push({ agent: a.name, accent: a.accent || '#bb66ff', key, age });
+      }
+    }
+
+    if (items.length === 0) {
+      section.classList.add('hidden');
+      return;
+    }
+    section.classList.remove('hidden');
+
+    // Sort oldest first
+    items.sort((a, b) => b.age - a.age);
+
+    grid.innerHTML = items.map(t => `
+      <div class="tension-card mnode mnode-tension">
+        <div class="tension-top">
+          <span class="tension-agent" style="color:${t.accent}">${t.agent}</span>
+          <span class="tension-age">${t.age} breath${t.age !== 1 ? 's' : ''}</span>
+        </div>
+        <span class="tension-key">${t.key.replace(/-/g, ' ')}</span>
+      </div>
+    `).join('');
+  }
+
+  $agents.subscribe(render);
+</script>
+
+<style is:global>
+  #tensions-board { margin-top: 32px; }
+  #tensions-board.hidden { display: none; }
+
+  #tensions-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .tension-card {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 6px !important;
+  }
+
+  .tension-top {
+    display: flex; justify-content: space-between; align-items: center;
+    width: 100%;
+  }
+
+  .tension-agent {
+    font-family: var(--mono); font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+
+  .tension-age {
+    font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase;
+    font-family: var(--mono); padding: 2px 6px; border-radius: 3px;
+    background: #bb66ff15; color: #aa77dd; border: 1px solid #bb66ff25;
+  }
+
+  .tension-key {
+    font-size: 13px; color: #cc88ff; opacity: 0.85;
+  }
+</style>

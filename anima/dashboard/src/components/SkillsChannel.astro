@@ -1,0 +1,124 @@
+---
+/**
+ * SkillsChannel — Kalman-filtered skill inventory with uncertainty visualization.
+ * Parses skills from header: key=.XX±.YY~negStreak format.
+ */
+---
+
+<div class="channel" id="ch-skills">
+  <div class="section-label" title="Skills with Kalman-filtered proficiency. Bar = mean (µ), band = uncertainty (µ±σ).">skills</div>
+  <div id="skills-bars"></div>
+</div>
+
+<script>
+  import { $agentData } from '../lib/stores';
+
+  interface Skill {
+    name: string;
+    mu: number;
+    sigma: number;
+    negStreak: number;
+  }
+
+  function parseSkills(raw: string): Skill[] {
+    if (!raw) return [];
+    return raw.split(',').map(entry => {
+      const eq = entry.indexOf('=');
+      if (eq <= 0) return null;
+      const name = entry.substring(0, eq).trim();
+      const rest = entry.substring(eq + 1).trim();
+      // Format: .XX±.YY~N or .XX±.YY
+      const m = rest.match(/\.?(\d+)±\.?(\d+)(?:~(\d+))?/);
+      if (!m) return null;
+      const mu = +('0.' + m[1]);
+      const sigma = +('0.' + m[2]);
+      const negStreak = m[3] ? +m[3] : 0;
+      return { name, mu, sigma, negStreak };
+    }).filter(Boolean) as Skill[];
+  }
+
+  function render() {
+    const data = $agentData.get();
+    const el = document.getElementById('skills-bars')!;
+    const section = document.getElementById('ch-skills')!;
+
+    if (!data?.hdr?.skills) {
+      section.classList.add('hidden');
+      return;
+    }
+    section.classList.remove('hidden');
+
+    const skills = parseSkills(data.hdr.skills);
+    if (!skills.length) { section.classList.add('hidden'); return; }
+
+    const accent = data.hdr.accent || '#59ee77';
+
+    // Sort by µ descending
+    skills.sort((a, b) => b.mu - a.mu);
+
+    el.innerHTML = skills.map(s => {
+      const muPct = Math.round(s.mu * 100);
+      const loRaw = Math.max(0, s.mu - s.sigma);
+      const hiRaw = Math.min(1, s.mu + s.sigma);
+      const loPct = Math.round(loRaw * 100);
+      const hiPct = Math.round(hiRaw * 100);
+      const bandW = hiPct - loPct;
+
+      return `
+        <div class="skill-row${s.negStreak > 0 ? ' skill-neg' : ''}">
+          <span class="skill-name">${s.name.replace(/-/g, ' ')}</span>
+          <div class="skill-track">
+            <div class="skill-band" style="left:${loPct}%;width:${bandW}%;background:${accent}"></div>
+            <div class="skill-fill" style="width:${muPct}%;background:${accent}"></div>
+          </div>
+          <span class="skill-val">${s.mu.toFixed(2)}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  $agentData.subscribe(render);
+</script>
+
+<style is:global>
+  #ch-skills.hidden { display: none; }
+
+  #skills-bars {
+    display: flex; flex-direction: column; gap: 8px;
+  }
+
+  .skill-row {
+    display: flex; align-items: center; gap: 12px;
+  }
+
+  .skill-name {
+    font-size: 12px; color: var(--dim);
+    min-width: 80px; text-align: right;
+    font-family: var(--mono); letter-spacing: 0.04em;
+    flex-shrink: 0;
+  }
+
+  .skill-track {
+    flex: 1; height: 6px; border-radius: 3px;
+    background: #ffffff08; position: relative; overflow: hidden;
+  }
+
+  .skill-fill {
+    position: absolute; top: 0; left: 0; height: 100%;
+    border-radius: 3px; opacity: 0.7;
+    transition: width 0.5s ease-out;
+  }
+
+  .skill-band {
+    position: absolute; top: -2px; height: 10px;
+    border-radius: 5px; opacity: 0.12;
+  }
+
+  .skill-val {
+    font-size: 11px; font-family: var(--mono);
+    color: var(--dim); min-width: 32px; text-align: left;
+    letter-spacing: 0.06em;
+  }
+
+  .skill-neg .skill-name { color: #c89420; }
+</style>

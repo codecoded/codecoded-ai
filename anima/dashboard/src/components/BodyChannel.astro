@@ -1,0 +1,425 @@
+---
+---
+
+<div class="channel" id="ch-body">
+	<div class="section-label" title="Breadth = range of topics · Depth = how deep in one area · Coupling = how connected the work is. Graph shows file relationships.">body <button id="body-expand-btn" title="expand">&#x26F6;</button></div>
+	<div id="shape-viewport"></div>
+	<div id="body-controls">
+		<div id="body-values"></div>
+		<button id="body-play-btn">&#9654; traverse</button>
+	</div>
+</div>
+<div id="body-backdrop" class="hidden"></div>
+
+<script is:inline>
+function renderBody(ticks) {
+	const st = ticks.filter(t => t.shape);
+	const accent = window.DATA?.hdr?.accent || '#59ee77';
+
+	const head = st[st.length - 1];
+	if (head) {
+		const el = document.getElementById('body-values');
+		el.innerHTML = `
+			<span class="bstat"><span class="bsk">breadth </span>${head.shape[0].toFixed(1)}</span>
+			<span class="bstat"><span class="bsk">depth </span>${head.shape[1].toFixed(1)}</span>
+			<span class="bstat"><span class="bsk">coupling </span>${head.shape[2].toFixed(1)}</span>`;
+		if (head.drift) {
+			el.innerHTML += `<span class="bstat drift"><span class="bsk">&Delta; </span>${head.drift.map(d=>d.toFixed(1)).join('/')}</span>`;
+		}
+	}
+
+	if (window.renderBody3D) {
+		window.renderBody3D(st, accent);
+	} else {
+		window._pendingBody = { st, accent };
+	}
+}
+</script>
+
+<script type="module" is:inline>
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const container = document.getElementById('shape-viewport');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+camera.position.set(1.9, 1.5, 1.9);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setClearColor(0x06050e, 1);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.4;
+controls.target.set(0.5, 0.5, 0.5);
+controls.minDistance = 1.2;
+controls.maxDistance = 5;
+controls.enablePan = false;
+
+const clock = new THREE.Clock();
+
+// --- Helpers ---
+function pos3(t) { return new THREE.Vector3(t.shape[0], t.shape[2], t.shape[1]); }
+// Raw saturation is now meaningful (dominance ratio 25-100%)
+function breathColor(t) { return new THREE.Color(`hsl(${t.hsl[0]}, ${t.hsl[1]}%, ${t.hsl[2]}%)`); }
+
+// --- Static scene: cube wireframe + floor grid + axis labels ---
+const box = new THREE.BoxGeometry(1, 1, 1);
+const edges = new THREE.EdgesGeometry(box);
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x2a2644, transparent: true, opacity: 0.25 });
+const wireframe = new THREE.LineSegments(edges, edgeMat);
+wireframe.position.set(0.5, 0.5, 0.5);
+scene.add(wireframe);
+
+const gridMat = new THREE.LineBasicMaterial({ color: 0x2a2644, transparent: true, opacity: 0.08 });
+for (let i = 0; i <= 4; i++) {
+	const t = i / 4;
+	scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(t,0,0), new THREE.Vector3(t,0,1)]), gridMat));
+	scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,t), new THREE.Vector3(1,0,t)]), gridMat));
+}
+
+function makeLabel(text, pos) {
+	const cv = document.createElement('canvas');
+	cv.width = 128; cv.height = 32;
+	const c = cv.getContext('2d');
+	c.font = '16px monospace';
+	c.fillStyle = '#504d6e';
+	c.fillText(text, 2, 20);
+	const tex = new THREE.CanvasTexture(cv);
+	tex.minFilter = THREE.LinearFilter;
+	const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.4, depthTest: false });
+	const sp = new THREE.Sprite(mat);
+	sp.position.copy(pos);
+	sp.scale.set(0.38, 0.095, 1);
+	return sp;
+}
+scene.add(makeLabel('breadth', new THREE.Vector3(1.18, -0.02, 0.5)));
+scene.add(makeLabel('depth', new THREE.Vector3(0.5, -0.02, 1.18)));
+scene.add(makeLabel('coupling', new THREE.Vector3(-0.12, 1.08, 0)));
+
+// --- Dynamic data ---
+const dataGroup = new THREE.Group();
+scene.add(dataGroup);
+let lastSt = null, lastAccent = null;
+
+function clearData() {
+	dataGroup.traverse(c => { c.geometry?.dispose(); c.material?.dispose(); });
+	dataGroup.clear();
+}
+
+function addBreathSphere(t, isHead, accentColor) {
+	const r = isHead ? 0.035 : 0.022;
+	const col = isHead ? accentColor : breathColor(t);
+	const sphere = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 16), new THREE.MeshBasicMaterial({ color: col }));
+	sphere.position.copy(pos3(t));
+	dataGroup.add(sphere);
+	const glow = new THREE.Mesh(
+		new THREE.SphereGeometry(r * (isHead ? 3 : 2), 16, 16),
+		new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: isHead ? 0.08 : 0.04 })
+	);
+	glow.position.copy(sphere.position);
+	dataGroup.add(glow);
+	return sphere;
+}
+
+function addFloorShadow(t) {
+	const col = breathColor(t);
+	const shadow = new THREE.Mesh(
+		new THREE.SphereGeometry(0.01, 8, 8),
+		new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.15 })
+	);
+	shadow.position.set(t.shape[0], 0, t.shape[1]);
+	dataGroup.add(shadow);
+	if (t.shape[2] > 0.03) {
+		const dl = new THREE.Line(
+			new THREE.BufferGeometry().setFromPoints([pos3(t), new THREE.Vector3(t.shape[0], 0, t.shape[1])]),
+			new THREE.LineDashedMaterial({ color: 0xffffff, transparent: true, opacity: 0.05, dashSize: 0.02, gapSize: 0.03 })
+		);
+		dl.computeLineDistances();
+		dataGroup.add(dl);
+	}
+}
+
+function addDrift(t, accentColor) {
+	if (!t.drift) return;
+	const mag = Math.hypot(...t.drift);
+	if (mag < 0.02) return;
+	const dir = new THREE.Vector3(t.drift[0], t.drift[2], t.drift[1]).normalize();
+	const arrow = new THREE.ArrowHelper(dir, pos3(t), mag * 0.5, accentColor.getHex(), 0.025, 0.018);
+	arrow.line.material.transparent = true; arrow.line.material.opacity = 0.35;
+	arrow.cone.material.transparent = true; arrow.cone.material.opacity = 0.25;
+	dataGroup.add(arrow);
+}
+
+function addSegment(from, to) {
+	const geom = new THREE.BufferGeometry().setFromPoints([pos3(from), pos3(to)]);
+	const mat = new THREE.LineBasicMaterial({ color: 0xb0aec8, transparent: true, opacity: 0.35 });
+	dataGroup.add(new THREE.Line(geom, mat));
+}
+
+// --- Static render ---
+function renderStatic(st, accentHex) {
+	clearData();
+	if (!st.length) return;
+	const ac = new THREE.Color(accentHex);
+	for (let i = 1; i < st.length; i++) addSegment(st[i-1], st[i]);
+	st.forEach(t => addFloorShadow(t));
+	st.forEach(t => addDrift(t, ac));
+	st.forEach((t, i) => addBreathSphere(t, i === st.length - 1, ac));
+}
+
+// --- Playback animation ---
+let anim = null;
+const TRAVERSE_SEC = 1.4;
+const DWELL_SEC = 0.5;
+const TRAIL_MAX = 200;
+
+const travelerMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const traveler = new THREE.Mesh(new THREE.SphereGeometry(0.04, 20, 20), travelerMat);
+const travelerGlowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12 });
+const travelerGlow = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 16), travelerGlowMat);
+traveler.visible = false;
+travelerGlow.visible = false;
+scene.add(traveler);
+scene.add(travelerGlow);
+
+const trailBuf = new Float32Array(TRAIL_MAX * 3);
+const trailGeom = new THREE.BufferGeometry();
+trailGeom.setAttribute('position', new THREE.BufferAttribute(trailBuf, 3));
+trailGeom.setDrawRange(0, 0);
+const trailMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4 });
+const trailLine = new THREE.Line(trailGeom, trailMat);
+trailLine.visible = false;
+scene.add(trailLine);
+
+function startTraversal() {
+	if (!lastSt || lastSt.length < 2) return;
+	const btn = document.getElementById('body-play-btn');
+
+	if (anim) { stopTraversal(); return; }
+
+	btn.textContent = '\u25A0 stop';
+	btn.classList.add('active');
+	controls.autoRotateSpeed = 1.2;
+
+	clearData();
+	const ac = new THREE.Color(lastAccent);
+	travelerMat.color.copy(ac);
+	travelerGlowMat.color.copy(ac);
+	trailMat.color.copy(ac);
+
+	const first = lastSt[0];
+	addBreathSphere(first, false, ac);
+	addFloorShadow(first);
+
+	const startPos = pos3(first);
+	traveler.position.copy(startPos);
+	travelerGlow.position.copy(startPos);
+	traveler.visible = true;
+	travelerGlow.visible = true;
+	trailLine.visible = true;
+
+	trailBuf[0] = startPos.x; trailBuf[1] = startPos.y; trailBuf[2] = startPos.z;
+	trailGeom.setDrawRange(0, 1);
+	trailGeom.attributes.position.needsUpdate = true;
+
+	anim = {
+		st: lastSt, ac,
+		segIdx: 0, phase: 'dwell', elapsed: 0,
+		trailCount: 1, sampleTimer: 0
+	};
+}
+
+function stopTraversal() {
+	anim = null;
+	traveler.visible = false;
+	travelerGlow.visible = false;
+	trailLine.visible = false;
+	trailGeom.setDrawRange(0, 0);
+	controls.autoRotateSpeed = 0.4;
+	const btn = document.getElementById('body-play-btn');
+	btn.textContent = '\u25B6 traverse';
+	btn.classList.remove('active');
+	if (lastSt && lastAccent) renderStatic(lastSt, lastAccent);
+}
+
+function tickAnim(dt) {
+	if (!anim) return;
+	const a = anim;
+	a.elapsed += dt;
+
+	if (a.phase === 'dwell') {
+		const pulse = 1 + 0.3 * Math.sin(a.elapsed * 6);
+		travelerGlow.scale.setScalar(pulse);
+		if (a.elapsed >= DWELL_SEC) {
+			a.elapsed = 0;
+			a.phase = 'traverse';
+			if (a.segIdx >= a.st.length - 1) { stopTraversal(); return; }
+		}
+		return;
+	}
+
+	const progress = Math.min(a.elapsed / TRAVERSE_SEC, 1);
+	const eased = 1 - Math.pow(1 - progress, 3);
+	const from = pos3(a.st[a.segIdx]);
+	const to = pos3(a.st[a.segIdx + 1]);
+	const pos = new THREE.Vector3().lerpVectors(from, to, eased);
+
+	traveler.position.copy(pos);
+	travelerGlow.position.copy(pos);
+	travelerGlow.scale.setScalar(1);
+
+	a.sampleTimer += dt;
+	if (a.sampleTimer > 0.04 && a.trailCount < TRAIL_MAX) {
+		a.sampleTimer = 0;
+		const i = a.trailCount * 3;
+		trailBuf[i] = pos.x; trailBuf[i+1] = pos.y; trailBuf[i+2] = pos.z;
+		a.trailCount++;
+		trailGeom.setDrawRange(0, a.trailCount);
+		trailGeom.attributes.position.needsUpdate = true;
+	}
+
+	if (progress >= 1) {
+		a.segIdx++;
+		a.elapsed = 0;
+		a.phase = 'dwell';
+		const t = a.st[a.segIdx];
+		const isHead = a.segIdx === a.st.length - 1;
+		addBreathSphere(t, isHead, a.ac);
+		addFloorShadow(t);
+		addDrift(t, a.ac);
+		addSegment(a.st[a.segIdx - 1], t);
+	}
+}
+
+// --- API ---
+window.renderBody3D = function(st, accentHex) {
+	lastSt = st; lastAccent = accentHex;
+	if (!anim) renderStatic(st, accentHex);
+};
+
+window.playBody3D = startTraversal;
+
+if (window._pendingBody) {
+	window.renderBody3D(window._pendingBody.st, window._pendingBody.accent);
+	delete window._pendingBody;
+}
+
+document.getElementById('body-play-btn')?.addEventListener('click', startTraversal);
+
+// Lightbox expand / collapse
+const bodyCard = document.getElementById('ch-body');
+const expandBtn = document.getElementById('body-expand-btn');
+const backdrop = document.getElementById('body-backdrop');
+let expanded = false;
+let placeholder = null;
+
+function openLightbox() {
+	if (expanded) return;
+	expanded = true;
+	// Insert placeholder to remember position in DOM
+	placeholder = document.createComment('ch-body-placeholder');
+	bodyCard.parentNode.insertBefore(placeholder, bodyCard);
+	// Move card to body (escapes transform stacking context)
+	document.body.appendChild(bodyCard);
+	bodyCard.classList.add('expanded');
+	backdrop.classList.remove('hidden');
+	expandBtn.innerHTML = '&#x2715;';
+	expandBtn.title = 'collapse';
+	document.body.style.overflow = 'hidden';
+	requestAnimationFrame(() => requestAnimationFrame(resize));
+}
+
+function closeLightbox() {
+	if (!expanded) return;
+	expanded = false;
+	bodyCard.classList.remove('expanded');
+	backdrop.classList.add('hidden');
+	expandBtn.innerHTML = '&#x26F6;';
+	expandBtn.title = 'expand';
+	document.body.style.overflow = '';
+	// Move card back to original position
+	if (placeholder && placeholder.parentNode) {
+		placeholder.parentNode.insertBefore(bodyCard, placeholder);
+		placeholder.remove();
+	}
+	placeholder = null;
+	requestAnimationFrame(() => requestAnimationFrame(resize));
+}
+
+expandBtn.addEventListener('click', () => expanded ? closeLightbox() : openLightbox());
+backdrop.addEventListener('click', closeLightbox);
+document.addEventListener('keydown', e => {
+	if (e.key === 'Escape' && expanded) closeLightbox();
+});
+
+// Sizing — container stays inside the card whether inline or expanded
+function resize() {
+	const w = container.clientWidth, h = container.clientHeight;
+	if (w === 0 || h === 0) return;
+	camera.aspect = w / h;
+	camera.updateProjectionMatrix();
+	renderer.setSize(w, h);
+}
+new ResizeObserver(resize).observe(container);
+resize();
+
+// Render loop
+(function animate() {
+	requestAnimationFrame(animate);
+	const dt = clock.getDelta();
+	tickAnim(dt);
+	controls.update();
+	renderer.render(scene, camera);
+})();
+</script>
+
+<style>
+	/* Body channel */
+	#body-expand-btn {
+		background:none; border:none; color:var(--dim); cursor:pointer;
+		font-size:14px; padding:0 0 0 8px; opacity:0.4; transition:all 0.2s; vertical-align:middle;
+	}
+	#body-expand-btn:hover { opacity:1; color:var(--accent); }
+	#shape-viewport { border-radius:4px; margin-bottom:12px; height:280px; position:relative; overflow:hidden; }
+	#shape-viewport canvas { display:block; width:100% !important; height:100% !important; border-radius:4px; }
+
+	/* Backdrop overlay */
+	#body-backdrop {
+		position:fixed; inset:0; z-index:999;
+		background:rgba(4,3,12,0.92); backdrop-filter:blur(8px);
+	}
+	#body-backdrop.hidden { display:none; }
+
+	/* Expanded card — reparented to body, escapes transform stacking context */
+	#ch-body.expanded {
+		position:fixed; inset:40px; z-index:1000;
+		border:1px solid var(--card-border); border-radius:8px;
+		background:var(--bg); display:flex; flex-direction:column;
+	}
+	#ch-body.expanded #shape-viewport {
+		flex:1; height:auto; margin-bottom:0;
+	}
+	#ch-body.expanded #body-controls {
+		padding:12px 20px; border-top:1px solid var(--card-border);
+	}
+	#ch-body.expanded #body-expand-btn { font-size:18px; }
+
+	#body-controls { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+	#body-values { display:flex; flex-wrap:wrap; gap:8px 16px; }
+	.bstat { font-size:12px; display:flex; gap:4px; }
+	.bsk { color:var(--dim); }
+	.bstat.drift { color:var(--accent); opacity:0.6; }
+	#body-play-btn {
+		background:none; border:1px solid #ffffff0a; color:var(--dim);
+		padding:6px 18px; border-radius:24px; cursor:pointer;
+		font-family:var(--mono); font-size:11px; letter-spacing:0.1em;
+		transition:all 0.3s; white-space:nowrap; flex-shrink:0;
+	}
+	#body-play-btn:hover { border-color:var(--accent)60; color:var(--accent); }
+	#body-play-btn.active { border-color:var(--accent); color:var(--accent); box-shadow:0 0 16px color-mix(in srgb, var(--accent) 25%, transparent); }
+</style>

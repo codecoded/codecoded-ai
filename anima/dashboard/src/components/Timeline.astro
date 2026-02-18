@@ -1,0 +1,227 @@
+---
+---
+
+<section id="timeline">
+	<div class="timeline-head">
+		<div id="self-fingerprint"></div>
+		<div class="section-label">timeline</div>
+		<div id="user-fingerprint"></div>
+	</div>
+	<div id="tick-list"></div>
+</section>
+
+<script is:inline>
+function domainFromHue(h) {
+	var domains = [[0,'systems'],[45,'data'],[90,'testing'],[135,'backend'],[180,'frontend'],[225,'architecture'],[270,'generative'],[315,'debugging']];
+	return domains.reduce(function(a,b){ return Math.abs(b[0]-h)<Math.abs(a[0]-h)?b:a; })[1];
+}
+
+var _breathCache = {};
+
+function toggleBreath(row, n, agentName) {
+	var detail = row.nextElementSibling;
+	if (detail && detail.classList.contains('breath-detail')) {
+		detail.remove();
+		row.classList.remove('trow-expanded');
+		return;
+	}
+
+	var el = document.createElement('div');
+	el.className = 'breath-detail';
+	el.innerHTML = '<span class="bd-loading">loading...</span>';
+	row.after(el);
+	row.classList.add('trow-expanded');
+
+	var key = agentName + ':' + n;
+	if (_breathCache[key]) {
+		renderBreathDetail(el, _breathCache[key]);
+		return;
+	}
+
+	fetch('/api/state?agent=' + encodeURIComponent(agentName) + '&breath=' + n)
+		.then(function(r) { return r.ok ? r.json() : null; })
+		.then(function(data) {
+			if (!data) { el.innerHTML = '<span class="bd-empty">no breath file</span>'; return; }
+			_breathCache[key] = data;
+			renderBreathDetail(el, data);
+		})
+		.catch(function() { el.innerHTML = '<span class="bd-empty">failed to load</span>'; });
+}
+
+function renderBreathDetail(el, b) {
+	var html = '';
+
+	if (b.files) {
+		var files = b.files.split(' ').filter(function(f) { return f.trim(); });
+		html += '<div class="bd-row"><span class="bd-key">files</span><span class="bd-val">' +
+			files.map(function(f) {
+				var short = f.replace(/^.*\//, '');
+				return '<span class="bd-file" title="' + f + '">' + short + '</span>';
+			}).join('') + '</span></div>';
+	}
+
+	if (b.decisions) {
+		var decs = b.decisions.split(' ').filter(function(d) { return d.trim(); });
+		html += '<div class="bd-row"><span class="bd-key">decisions</span><span class="bd-val">' +
+			decs.map(function(d) {
+				return '<span class="bd-dec">' + d.replace(/-/g, ' ') + '</span>';
+			}).join('') + '</span></div>';
+	}
+
+	if (b.open) {
+		var opens = b.open.split(' ').filter(function(o) { return o.trim(); });
+		if (opens.length) {
+			html += '<div class="bd-row"><span class="bd-key">open</span><span class="bd-val">' +
+				opens.map(function(o) {
+					return '<span class="bd-open">' + o.replace(/-/g, ' ') + '</span>';
+				}).join('') + '</span></div>';
+		}
+	}
+
+	el.innerHTML = html || '<span class="bd-empty">empty breath</span>';
+}
+
+function renderTimeline(ticks, hdr) {
+	var agentName = window.DATA?.hdr?.name || '';
+
+	// Self fingerprint (supports key=.XX±.YY and legacy key.N~U formats)
+	const sfp = document.getElementById('self-fingerprint');
+	if (hdr.self) {
+		sfp.innerHTML = '<div class="sfp-label">self</div>' + hdr.self.split(',').map(p => {
+			const trimmed = p.trim();
+			const eq = trimmed.indexOf('=');
+			let k, mu, sigma;
+			if (eq > 0) {
+				k = trimmed.substring(0, eq);
+				const rest = trimmed.substring(eq + 1);
+				const pm = rest.indexOf('±');
+				if (pm > -1) { mu = parseFloat(rest.substring(0, pm)); const afterPm = rest.substring(pm + 1); const tilde = afterPm.indexOf('~'); sigma = parseFloat(tilde > -1 ? afterPm.substring(0, tilde) : afterPm); }
+				else { mu = parseFloat(rest); sigma = 0; }
+			} else {
+				const [kk, ...rest] = trimmed.split('.');
+				k = kk; mu = (parseInt(rest.join('.')) || 0) / 10; sigma = 0;
+			}
+			const barW = Math.min(mu * 60, 60);
+			const sigmaStr = sigma > 0 ? `<span class="fps">±${sigma.toFixed(2)}</span>` : '';
+			return `<span class="fp"><span class="fpk">${k}</span><span class="fpbar sfpbar" style="width:${barW}px"></span><span class="fpv">${mu.toFixed(2)}</span>${sigmaStr}</span>`;
+		}).join('');
+	}
+
+	// Observer fingerprint (supports key=.XX±.YY and legacy key.N formats)
+	const fp = document.getElementById('user-fingerprint');
+	if (hdr.user) {
+		fp.innerHTML = '<div class="fp-label">observer</div>' + hdr.user.split(',').map(p => {
+			const trimmed = p.trim();
+			const eq = trimmed.indexOf('=');
+			let k, mu, sigma;
+			if (eq > 0) {
+				k = trimmed.substring(0, eq);
+				const rest = trimmed.substring(eq + 1);
+				const pm = rest.indexOf('±');
+				if (pm > -1) { mu = parseFloat(rest.substring(0, pm)); const afterPm = rest.substring(pm + 1); const tilde = afterPm.indexOf('~'); sigma = parseFloat(tilde > -1 ? afterPm.substring(0, tilde) : afterPm); }
+				else { mu = parseFloat(rest); sigma = 0; }
+			} else {
+				const [kk, ...rest] = trimmed.split('.');
+				k = kk; mu = (parseInt(rest.join('.')) || 0) / 10; sigma = 0;
+			}
+			const barW = Math.min(mu * 60, 60);
+			const sigmaStr = sigma > 0 ? `<span class="fps">±${sigma.toFixed(2)}</span>` : '';
+			return `<span class="fp"><span class="fpk">${k}</span><span class="fpbar" style="width:${barW}px"></span><span class="fpv">${mu.toFixed(2)}</span>${sigmaStr}</span>`;
+		}).join('');
+	}
+
+	const list = document.getElementById('tick-list');
+	list.innerHTML = '';
+	[...ticks].reverse().forEach((t, i) => {
+		const r = document.createElement('div');
+		r.className = 'trow';
+		r.style.animationDelay = `${i * 30}ms`;
+		const boosted = `hsl(${t.hsl[0]}, ${Math.min(t.hsl[1] + 10, 95)}%, ${t.hsl[2]}%)`;
+		r.innerHTML = `
+			<span class="tn">t${t.n}</span>
+			<span class="tsw" style="background:${boosted};box-shadow:0 0 8px ${boosted}40"></span>
+			<span class="thsl">${t.hsl.join('.')}</span>
+			<span class="tnote">${t.note ? t.note.p+'.'+t.note.q : '\u2014'}</span>
+			<span class="tshape">${t.shape ? t.shape.map(v=>v.toFixed?v.toFixed(1):v).join('/') : ''}</span>
+			<span class="taim" title="${t.aim || ''}">${t.aim ? '\u2192 '+t.aim : '<span class="taim-fallback">'+(t.graph ? t.graph.split(',').map(g=>g.split(':')[0].replace(/-/g,' ')).slice(0,3).join(', ') : domainFromHue(t.hsl[0]))+'</span>'}</span>`;
+		r.addEventListener('click', function() { toggleBreath(r, t.n, agentName); });
+		list.appendChild(r);
+	});
+}
+</script>
+
+<style is:global>
+	#timeline { border-top:1px solid var(--card-border); padding-top:32px; }
+	#tick-list { max-height:600px; overflow-y:auto; scrollbar-width:thin; scrollbar-color:#ffffff10 transparent; }
+	#tick-list::-webkit-scrollbar { width:4px; }
+	#tick-list::-webkit-scrollbar-track { background:transparent; }
+	#tick-list::-webkit-scrollbar-thumb { background:#ffffff10; border-radius:2px; }
+	.timeline-head { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:20px; }
+	#self-fingerprint { display:flex; flex-wrap:wrap; gap:6px 14px; justify-content:flex-start; max-width:380px; }
+	.sfp-label { font-family:var(--serif); font-size:13px; font-style:italic; color:var(--dim); opacity:0.7; width:100%; text-align:left; margin-bottom:2px; }
+	.sfpbar { background:var(--text) !important; opacity:0.3 !important; }
+	#user-fingerprint { display:flex; flex-wrap:wrap; gap:6px 14px; justify-content:flex-end; max-width:380px; }
+	.fp-label { font-family:var(--serif); font-size:13px; font-style:italic; color:var(--dim); opacity:0.7; width:100%; text-align:right; margin-bottom:2px; }
+	.fp { display:flex; align-items:center; gap:4px; }
+	.fpk { font-size:11px; color:var(--dim); letter-spacing:0.05em; }
+	.fpbar { height:3px; background:var(--accent); opacity:0.5; border-radius:1px; }
+	.fpv { font-size:11px; color:var(--dim); opacity:0.5; }
+	.fps { font-size:9px; color:var(--dim); opacity:0.3; margin-left:2px; }
+
+	.trow {
+		display:flex; align-items:center; gap:16px;
+		padding:10px 8px; border-bottom:1px solid #ffffff06;
+		border-radius:4px; transition:background 0.15s;
+		animation:trowFadeIn 0.4s ease-out both;
+		cursor:pointer;
+	}
+	@keyframes trowFadeIn {
+		from { opacity:0; transform:translateY(6px); }
+		to { opacity:1; transform:translateY(0); }
+	}
+	.trow:hover { background:#ffffff0a; }
+	.trow-expanded { background:#ffffff08; border-color:#ffffff10; }
+	.tn { color:var(--dim); width:30px; font-size:13px; flex-shrink:0; }
+	.tsw { width:14px; height:14px; border-radius:3px; flex-shrink:0; border:1px solid #ffffff10; }
+	.thsl { width:85px; color:var(--dim); font-size:13px; flex-shrink:0; }
+	.tnote { width:55px; font-size:13px; flex-shrink:0; color:var(--text); }
+	.tshape { width:85px; color:var(--dim); font-size:13px; flex-shrink:0; }
+	.taim { color:var(--text); font-size:13px; opacity:0.8; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:300px; }
+	.taim-fallback { font-family:var(--serif); font-style:italic; font-size:14px; }
+
+	/* Breath detail expansion */
+	.breath-detail {
+		padding:12px 8px 16px 52px;
+		border-bottom:1px solid #ffffff08;
+		animation:bdSlide 0.2s ease-out;
+	}
+	@keyframes bdSlide {
+		from { opacity:0; max-height:0; }
+		to { opacity:1; max-height:200px; }
+	}
+	.bd-row { display:flex; gap:12px; margin-bottom:8px; align-items:flex-start; }
+	.bd-row:last-child { margin-bottom:0; }
+	.bd-key {
+		font-family:var(--serif); font-size:12px; font-style:italic;
+		color:var(--dim); opacity:0.7; width:65px; flex-shrink:0;
+		letter-spacing:0.1em; padding-top:2px;
+	}
+	.bd-val { display:flex; flex-wrap:wrap; gap:4px 8px; }
+	.bd-file {
+		font-size:12px; color:var(--text); opacity:0.8;
+		background:#ffffff08; padding:2px 8px; border-radius:3px;
+		border:1px solid #ffffff12;
+	}
+	.bd-dec {
+		font-size:12px; color:#7edd9a; opacity:0.9;
+		background:#2d8a4e18; padding:2px 8px; border-radius:3px;
+		border:1px solid #2d8a4e30;
+	}
+	.bd-open {
+		font-size:12px; color:#ffdd77; opacity:0.9;
+		background:#ffaa2218; padding:2px 8px; border-radius:3px;
+		border:1px solid #ffaa2230;
+	}
+	.bd-loading { font-size:12px; color:var(--dim); opacity:0.4; font-style:italic; }
+	.bd-empty { font-size:12px; color:var(--dim); opacity:0.3; font-style:italic; }
+</style>

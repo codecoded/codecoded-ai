@@ -1,0 +1,92 @@
+---
+import '../styles/global.css';
+---
+
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<meta name="viewport" content="width=device-width" />
+		<title>indigo</title>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link href="https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@300;400;500&family=Cormorant:ital,wght@0,300;0,400;0,600;1,300;1,400;1,600&display=swap" rel="stylesheet" />
+		<script type="importmap" is:inline>
+		{
+			"imports": {
+				"three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+				"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+			}
+		}
+		</script>
+	</head>
+	<body>
+		<slot />
+	</body>
+</html>
+
+<style is:global>
+	:root {
+		--accent: #59ee77;
+		--soul: hsl(253, 20%, 58%);
+		--soul-deep: hsl(253, 15%, 10%);
+		--soul-h: 253;
+		--soul-s: 7%;
+		--soul-l: 58%;
+		--bg: #05040e;
+		--card: #0a0916;
+		--card-border: hsla(253, 20%, 30%, 0.18);
+		--text: #c0bed8;
+		--dim: #9593b0;
+		--mono: 'Azeret Mono', monospace;
+		--serif: 'Cormorant', serif;
+	}
+
+	* { margin: 0; padding: 0; box-sizing: border-box; }
+
+	html, body {
+		height: 100%;
+		background: var(--bg);
+		color: var(--text);
+		font-family: var(--mono);
+		font-size: 14px;
+		font-weight: 300;
+		-webkit-font-smoothing: antialiased;
+	}
+
+	.hidden { display: none !important; }
+
+	em {
+		font-style: italic;
+		color: var(--dim);
+		font-family: var(--serif);
+		font-size: 14px;
+	}
+
+	.section-label {
+		font-family: var(--serif);
+		font-size: 15px;
+		font-style: italic;
+		color: var(--dim);
+		letter-spacing: 0.12em;
+		margin-bottom: 12px;
+		position: relative;
+		cursor: help;
+	}
+	.section-label[title]:hover::after {
+		content: attr(title);
+		position: absolute; left: 0; top: 100%; z-index: 20;
+		background: #0d0c1aee; border: 1px solid var(--card-border);
+		color: var(--text); font-family: var(--mono);
+		font-size: 11px; font-style: normal; letter-spacing: 0.04em;
+		padding: 8px 14px; border-radius: 6px;
+		max-width: 320px; line-height: 1.6;
+		white-space: normal; pointer-events: none;
+		box-shadow: 0 8px 24px #00000080;
+		animation: tooltipIn 0.2s ease-out;
+	}
+	@keyframes tooltipIn {
+		from { opacity: 0; transform: translateY(-4px); }
+		to { opacity: 1; transform: translateY(0); }
+	}
+</style>

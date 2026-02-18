@@ -1,0 +1,374 @@
+---
+---
+
+<section id="memory-section">
+	<div class="section-label" title="Each breath encoded as a musical note. Pitch = file context · Quality = emotional tone · Velocity = intensity · Duration = session length.">memory</div>
+	<div id="memory-head">
+		<div id="memory-note"></div>
+		<div id="memory-stats"></div>
+	</div>
+	<canvas id="waveform-canvas"></canvas>
+	<div id="sound-controls">
+		<button id="play-btn">&#9654; play life</button>
+		<button id="dl-btn">&#11015; download</button>
+		<span id="sound-info"></span>
+	</div>
+</section>
+
+<style>
+	#memory-section { }
+	#memory-head { display:flex; align-items:baseline; gap:24px; margin-bottom:12px; }
+	:global(.note-letter) { font-family:var(--serif); font-size:36px; font-weight:300; color:#e4e0f8; }
+	:global(.note-quality) { font-family:var(--serif); font-size:16px; font-style:italic; color:var(--dim); margin-left:6px; }
+	#memory-stats { display:flex; gap:16px; }
+	:global(.mstat) { font-size:13px; display:flex; gap:5px; }
+	:global(.msk) { color:var(--dim); }
+
+	#waveform-canvas { width:100%; height:80px; border-radius:6px; display:block; }
+	#sound-controls { display:flex; align-items:center; gap:16px; margin-top:12px; }
+	#play-btn {
+		background:none; border:1px solid #ffffff0a; color:var(--dim);
+		padding:8px 24px; border-radius:24px; cursor:pointer;
+		font-family:var(--mono); font-size:12px; letter-spacing:0.12em;
+		transition:all 0.3s;
+	}
+	#play-btn:hover, #dl-btn:hover { border-color:var(--accent)60; color:var(--accent); }
+	#play-btn.active { border-color:var(--accent); color:var(--accent); box-shadow:0 0 20px color-mix(in srgb, var(--accent) 30%, transparent); }
+	#dl-btn {
+		background:none; border:1px solid #ffffff0a; color:var(--dim);
+		padding:8px 24px; border-radius:24px; cursor:pointer;
+		font-family:var(--mono); font-size:12px; letter-spacing:0.12em;
+		transition:all 0.3s;
+	}
+	#dl-btn:disabled { opacity:0.3; cursor:default; }
+	#sound-info { font-size:11px; color:var(--dim); letter-spacing:0.12em; }
+</style>
+
+<script>
+	import { $agentData, $playing } from '../lib/stores';
+	import type { AnimaTick, AnimaData } from '../lib/types';
+
+	const noteEl = document.getElementById('memory-note')!;
+	const statsEl = document.getElementById('memory-stats')!;
+	const canvas = document.getElementById('waveform-canvas') as HTMLCanvasElement;
+	const playBtn = document.getElementById('play-btn')!;
+	const dlBtn = document.getElementById('dl-btn')!;
+	const soundInfo = document.getElementById('sound-info')!;
+
+	const PITCH_HUE: Record<string, number> = { C:20, D:45, E:70, F:140, G:200, A:260, B:310 };
+	const Q_SAT: Record<string, number> = { M:55, m:35, d:20, '7':45 };
+	const Q_LIT: Record<string, number> = { M:62, m:48, d:35, '7':55 };
+	const Q_LABEL: Record<string, string> = { M:'major', m:'minor', d:'dim', '7':'7th' };
+
+	let currentData: AnimaData | null = null;
+	let _wavTicks: AnimaTick[] = [];
+
+	function renderMemory(t: AnimaTick) {
+		if (!t?.note) return;
+		noteEl.innerHTML =
+			`<span class="note-letter">${t.note.p}</span> <span class="note-quality">${Q_LABEL[t.note.q] || t.note.q}</span>`;
+		statsEl.innerHTML = `
+			<span class="mstat"><span class="msk">vel </span>${t.note.v}</span>
+			<span class="mstat"><span class="msk">dur </span>${t.note.d}s</span>
+			<span class="mstat"><span class="msk">bpm </span>${t.note.t}</span>`;
+	}
+
+	function renderWaveform(ticks: AnimaTick[]) {
+		const dpr = window.devicePixelRatio || 1;
+		const rect = canvas.getBoundingClientRect();
+		canvas.width = rect.width * dpr;
+		canvas.height = rect.height * dpr;
+		const ctx = canvas.getContext('2d')!;
+		ctx.scale(dpr, dpr);
+		const w = rect.width, h = rect.height;
+
+		ctx.fillStyle = '#06050e';
+		ctx.fillRect(0, 0, w, h);
+
+		// Faint horizon line
+		ctx.strokeStyle = '#ffffff05';
+		ctx.lineWidth = 1;
+		ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+
+		if (!ticks.length) return;
+		const bw = Math.max(12, w / ticks.length - 4);
+		const gap = 4;
+
+		ticks.forEach((t, i) => {
+			if (!t.note) return;
+			const x = i * (bw + gap) + gap;
+			const vh = (t.note.v / 127) * h * 0.8;
+			const y = (h - vh) / 2;
+
+			const noteBase = t.note.p.replace(/\d/g, '');
+			const pH = PITCH_HUE[noteBase] ?? 180;
+			const q = t.note.q;
+			const qSat = Q_SAT[q] ?? 45;
+			const qLit = Q_LIT[q] ?? 55;
+			const color = `hsl(${pH}, ${qSat}%, ${qLit}%)`;
+
+			ctx.shadowColor = color;
+			ctx.shadowBlur = 14;
+			ctx.fillStyle = color;
+			ctx.globalAlpha = 0.65;
+			ctx.beginPath(); ctx.roundRect(x, y, bw, vh, 4); ctx.fill();
+			ctx.shadowBlur = 0;
+			ctx.globalAlpha = 1;
+
+			// Chord quality dot: M above, m below
+			ctx.fillStyle = color;
+			ctx.globalAlpha = 0.4;
+			if (q === 'M') {
+				ctx.beginPath(); ctx.arc(x + bw / 2, y - 8, 2.5, 0, Math.PI * 2); ctx.fill();
+			} else if (q === 'm') {
+				ctx.beginPath(); ctx.arc(x + bw / 2, y + vh + 8, 2.5, 0, Math.PI * 2); ctx.fill();
+			}
+			ctx.globalAlpha = 1;
+		});
+	}
+
+	function highlightWaveBar(idx: number, ticks: AnimaTick[]) {
+		if (ticks.length) _wavTicks = ticks;
+		renderWaveform(_wavTicks);
+		if (idx < 0 || idx >= _wavTicks.length) return;
+		const ctx = canvas.getContext('2d')!;
+		const rect = canvas.getBoundingClientRect();
+		const w = rect.width, h = rect.height;
+		const t = _wavTicks[idx];
+		if (!t.note) return;
+		const gap = 4, bw = Math.max(12, w / _wavTicks.length - 4);
+		const x = idx * (bw + gap) + gap;
+		const vh = (t.note.v / 127) * h * 0.8;
+		const y = (h - vh) / 2;
+		const noteB = t.note.p.replace(/\d/g, '');
+		const pH = PITCH_HUE[noteB] ?? 180;
+		const color = `hsl(${pH}, 70%, 75%)`;
+		ctx.shadowColor = color;
+		ctx.shadowBlur = 24;
+		ctx.fillStyle = color;
+		ctx.globalAlpha = 0.95;
+		ctx.beginPath(); ctx.roundRect(x, y, bw, vh, 4); ctx.fill();
+		ctx.shadowBlur = 0;
+		ctx.globalAlpha = 1;
+	}
+
+	// Expose for external playback coordination
+	(window as any).highlightWaveBar = highlightWaveBar;
+
+	// --- Audio ---
+	let actx: AudioContext | null = null;
+	let playing = false;
+	let playTO: ReturnType<typeof setTimeout> | null = null;
+
+	function buildAudioGraph(ticks: AnimaTick[], ctx: BaseAudioContext, dest: AudioNode) {
+		const conv = ctx.createConvolver();
+		const ir = ctx.createBuffer(2, ctx.sampleRate * 2, ctx.sampleRate);
+		for (let ch = 0; ch < 2; ch++) {
+			const d = ir.getChannelData(ch);
+			for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.5);
+		}
+		conv.buffer = ir;
+		const rg = ctx.createGain(); rg.gain.value = 0.35;
+		conv.connect(rg).connect(dest);
+		const dry = ctx.createGain(); dry.gain.value = 0.65;
+		dry.connect(dest);
+
+		const freqs: Record<string, number> = { C:261.63, D:293.66, E:329.63, F:349.23, G:392, A:440, B:493.88 };
+		let time = (ctx instanceof AudioContext) ? ctx.currentTime + 0.1 : 0.1;
+
+		ticks.forEach(t => {
+			if (!t.note) return;
+			const letter = t.note.p.replace(/\d/g, '');
+			const oct = +(t.note.p.replace(/\D/g, '')) || 4;
+			const bf = (freqs[letter] || 261.63) * Math.pow(2, oct - 4);
+			const vel = (t.note.v || 60) / 127;
+			const dur = Math.max(0.4, t.note.d || 0.5);
+
+			const o = ctx.createOscillator(), g = ctx.createGain();
+			o.type = 'triangle'; o.frequency.setValueAtTime(bf, time);
+			g.gain.setValueAtTime(0, time);
+			g.gain.linearRampToValueAtTime(vel * 0.22, time + 0.025);
+			g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+			o.connect(g); g.connect(dry); g.connect(conv);
+			o.start(time); o.stop(time + dur + 0.1);
+
+			const q = t.note.q;
+			const iv = q === 'm' ? [3, 7] : q === 'd' ? [3, 6] : q === '7' ? [4, 7, 10] : [4, 7];
+			iv.forEach((s, si) => {
+				const f = bf * Math.pow(2, s / 12), oo = ctx.createOscillator(), gg = ctx.createGain();
+				oo.type = 'sine'; oo.frequency.setValueAtTime(f, time);
+				gg.gain.setValueAtTime(0, time);
+				gg.gain.linearRampToValueAtTime(vel * 0.1, time + 0.04 + si * 0.01);
+				gg.gain.exponentialRampToValueAtTime(0.001, time + dur * 0.8);
+				oo.connect(gg); gg.connect(dry); gg.connect(conv);
+				oo.start(time); oo.stop(time + dur + 0.1);
+			});
+
+			const sb = ctx.createOscillator(), sg = ctx.createGain();
+			sb.type = 'sine'; sb.frequency.setValueAtTime(bf / 2, time);
+			sg.gain.setValueAtTime(0, time);
+			sg.gain.linearRampToValueAtTime(vel * 0.07, time + 0.05);
+			sg.gain.exponentialRampToValueAtTime(0.001, time + dur * 0.5);
+			sb.connect(sg); sg.connect(dry); sb.start(time); sb.stop(time + dur + 0.1);
+
+			time += dur * 0.6;
+		});
+
+		return time + 1;
+	}
+
+	function playLife(ticks: AnimaTick[]) {
+		if (playing) { stopLife(); return; }
+		actx = new AudioContext();
+
+		const conv = actx.createConvolver();
+		const ir = actx.createBuffer(2, actx.sampleRate * 2, actx.sampleRate);
+		for (let ch = 0; ch < 2; ch++) {
+			const d = ir.getChannelData(ch);
+			for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.5);
+		}
+		conv.buffer = ir;
+		const rg = actx.createGain(); rg.gain.value = 0.35;
+		conv.connect(rg).connect(actx.destination);
+		const dry = actx.createGain(); dry.gain.value = 0.65;
+		dry.connect(actx.destination);
+
+		const freqs: Record<string, number> = { C:261.63, D:293.66, E:329.63, F:349.23, G:392, A:440, B:493.88 };
+		playing = true;
+		$playing.set(true);
+		playBtn.textContent = '\u25A0 stop';
+		playBtn.classList.add('active');
+
+		let time = actx.currentTime + 0.1;
+		ticks.forEach((t, i) => {
+			if (!t.note) return;
+			const letter = t.note.p.replace(/\d/g, '');
+			const oct = +(t.note.p.replace(/\D/g, '')) || 4;
+			const bf = (freqs[letter] || 261.63) * Math.pow(2, oct - 4);
+			const vel = (t.note.v || 60) / 127;
+			const dur = Math.max(0.4, t.note.d || 0.5);
+
+			const o = actx!.createOscillator(), g = actx!.createGain();
+			o.type = 'triangle'; o.frequency.setValueAtTime(bf, time);
+			g.gain.setValueAtTime(0, time);
+			g.gain.linearRampToValueAtTime(vel * 0.22, time + 0.025);
+			g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+			o.connect(g); g.connect(dry); g.connect(conv);
+			o.start(time); o.stop(time + dur + 0.1);
+
+			const q = t.note.q;
+			const iv = q === 'm' ? [3, 7] : q === 'd' ? [3, 6] : q === '7' ? [4, 7, 10] : [4, 7];
+			iv.forEach((s, si) => {
+				const f = bf * Math.pow(2, s / 12), oo = actx!.createOscillator(), gg = actx!.createGain();
+				oo.type = 'sine'; oo.frequency.setValueAtTime(f, time);
+				gg.gain.setValueAtTime(0, time);
+				gg.gain.linearRampToValueAtTime(vel * 0.1, time + 0.04 + si * 0.01);
+				gg.gain.exponentialRampToValueAtTime(0.001, time + dur * 0.8);
+				oo.connect(gg); gg.connect(dry); gg.connect(conv);
+				oo.start(time); oo.stop(time + dur + 0.1);
+			});
+
+			const sb = actx!.createOscillator(), sg = actx!.createGain();
+			sb.type = 'sine'; sb.frequency.setValueAtTime(bf / 2, time);
+			sg.gain.setValueAtTime(0, time);
+			sg.gain.linearRampToValueAtTime(vel * 0.07, time + 0.05);
+			sg.gain.exponentialRampToValueAtTime(0.001, time + dur * 0.5);
+			sb.connect(sg); sg.connect(dry); sb.start(time); sb.stop(time + dur + 0.1);
+
+			const dt = (time - actx!.currentTime) * 1000;
+			setTimeout(() => {
+				if (!playing) return;
+				highlightWaveBar(i, ticks);
+				soundInfo.textContent = `t${t.n} ${t.note!.p}.${q}`;
+			}, dt);
+
+			time += dur * 0.6;
+		});
+
+		playTO = setTimeout(stopLife, (time - actx.currentTime) * 1000 + 500);
+	}
+
+	function stopLife() {
+		playing = false;
+		$playing.set(false);
+		actx?.close(); actx = null;
+		if (playTO) clearTimeout(playTO);
+		playBtn.textContent = '\u25B6 play life';
+		playBtn.classList.remove('active');
+		highlightWaveBar(-1, []);
+		soundInfo.textContent = '';
+	}
+
+	function bufferToWav(buffer: AudioBuffer): Blob {
+		const numCh = buffer.numberOfChannels;
+		const sr = buffer.sampleRate;
+		const len = buffer.length;
+		const bytesPerSample = 2;
+		const dataLen = len * numCh * bytesPerSample;
+		const buf = new ArrayBuffer(44 + dataLen);
+		const v = new DataView(buf);
+
+		function writeStr(o: number, s: string) { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
+		writeStr(0, 'RIFF');
+		v.setUint32(4, 36 + dataLen, true);
+		writeStr(8, 'WAVE');
+		writeStr(12, 'fmt ');
+		v.setUint32(16, 16, true);
+		v.setUint16(20, 1, true);
+		v.setUint16(22, numCh, true);
+		v.setUint32(24, sr, true);
+		v.setUint32(28, sr * numCh * bytesPerSample, true);
+		v.setUint16(32, numCh * bytesPerSample, true);
+		v.setUint16(34, bytesPerSample * 8, true);
+		writeStr(36, 'data');
+		v.setUint32(40, dataLen, true);
+
+		const channels: Float32Array[] = [];
+		for (let c = 0; c < numCh; c++) channels.push(buffer.getChannelData(c));
+		let off = 44;
+		for (let i = 0; i < len; i++) {
+			for (let c = 0; c < numCh; c++) {
+				const s = Math.max(-1, Math.min(1, channels[c][i]));
+				v.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+				off += 2;
+			}
+		}
+		return new Blob([buf], { type: 'audio/wav' });
+	}
+
+	async function downloadLife(ticks: AnimaTick[]) {
+		dlBtn.textContent = '... rendering';
+		(dlBtn as HTMLButtonElement).disabled = true;
+		try {
+			const sr = 44100;
+			const durEstimate = ticks.filter(t => t.note).reduce((s, t) => s + Math.max(0.4, t.note!.d || 0.5) * 0.6, 0) + 2;
+			const offCtx = new OfflineAudioContext(2, Math.ceil(sr * durEstimate), sr);
+			buildAudioGraph(ticks, offCtx, offCtx.destination);
+			const rendered = await offCtx.startRendering();
+			const blob = bufferToWav(rendered);
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			const name = currentData?.hdr?.name || 'agent';
+			a.href = url;
+			a.download = `${name}-life.wav`;
+			a.click();
+			URL.revokeObjectURL(url);
+		} finally {
+			dlBtn.textContent = '\u2B07 download';
+			(dlBtn as HTMLButtonElement).disabled = false;
+		}
+	}
+
+	// Wire up buttons
+	playBtn.addEventListener('click', () => currentData && playLife(currentData.ticks));
+	dlBtn.addEventListener('click', () => currentData && downloadLife(currentData.ticks));
+
+	// Subscribe to store
+	$agentData.subscribe((data) => {
+		if (!data) return;
+		currentData = data;
+		const head = data.ticks[data.ticks.length - 1];
+		if (head) renderMemory(head);
+		renderWaveform(data.ticks);
+	});
+</script>

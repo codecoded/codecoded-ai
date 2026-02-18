@@ -1,0 +1,541 @@
+---
+import Dashboard from '../layouts/Dashboard.astro';
+import AmbientBackground from '../components/AmbientBackground.astro';
+import AgentHeader from '../components/AgentHeader.astro';
+import SpeakBubble from '../components/SpeakBubble.astro';
+import Constellation from '../components/Constellation.astro';
+import Pulse from '../components/Pulse.astro';
+import TensionsBoard from '../components/TensionsBoard.astro';
+import HealthPanel from '../components/HealthPanel.astro';
+import SoulChannel from '../components/SoulChannel.astro';
+import MemoryChannel from '../components/MemoryChannel.astro';
+import BodyChannel from '../components/BodyChannel.astro';
+import MindChannel from '../components/MindChannel.astro';
+import SkillsChannel from '../components/SkillsChannel.astro';
+import IdentityChannel from '../components/IdentityChannel.astro';
+import VoiceChannel from '../components/VoiceChannel.astro';
+import BreatheModal from '../components/BreatheModal.astro';
+import Timeline from '../components/Timeline.astro';
+---
+
+<Dashboard>
+	<AmbientBackground />
+
+	<div id="drop-zone">
+		<div class="drop-inner">
+			<div class="drop-orb"></div>
+			<div class="drop-text">wake me</div>
+			<input type="file" id="file-input" accept=".anima" />
+		</div>
+	</div>
+
+	<div id="pool-home" class="hidden">
+		<div id="pool-content">
+			<header id="pool-header">
+				<h1 class="font-serif text-[46px] font-light italic text-[#e4e0f8] tracking-wide leading-none">anima</h1>
+				<div class="flex items-center justify-center gap-4 mt-2 mb-1">
+					<p id="pool-summary" class="text-dim text-xs tracking-[0.2em]"></p>
+					<button
+						id="pool-speak-btn"
+						title="steward reflects on pool"
+						class="inline-flex items-center gap-1.5 bg-transparent border border-white/[0.04] text-dim
+						       px-3.5 py-1 rounded-3xl cursor-pointer font-mono text-[11px] tracking-[0.12em]
+						       transition-all duration-300
+						       hover:border-[var(--accent)]/60 hover:text-[var(--accent)]"
+					>
+						<span class="speak-icon text-[10px] transition-colors duration-300">&#x25C9;</span>
+						<span class="speak-label">speak</span>
+					</button>
+				</div>
+			</header>
+			<div id="pool-speak-bubble"></div>
+			<Constellation />
+			<Pulse />
+			<TensionsBoard />
+			<HealthPanel />
+		</div>
+	</div>
+
+	<div id="agent-profile" class="hidden">
+		<div id="profile-content">
+			<button id="back-to-pool" class="back-btn" title="back to pool">
+				<span class="back-arrow">&larr;</span>
+				<span class="back-label">pool</span>
+			</button>
+
+			<!-- Zone: WHO -->
+			<section id="zone-who">
+				<AgentHeader />
+				<SpeakBubble />
+				<SoulChannel />
+				<VoiceChannel />
+			</section>
+
+			<!-- Zone: NOW — encoding + state -->
+			<section id="zone-now">
+				<div class="zone-label">encoding</div>
+				<div id="triptych">
+					<MemoryChannel />
+					<BodyChannel />
+				</div>
+				<div id="state-panels">
+					<MindChannel />
+					<SkillsChannel />
+				</div>
+			</section>
+
+			<!-- Zone: IDENTITY — collapsible prose -->
+			<section id="zone-identity">
+				<IdentityChannel />
+			</section>
+
+			<!-- Zone: HISTORY -->
+			<section id="zone-history">
+				<div class="zone-label">history</div>
+				<Timeline />
+			</section>
+
+			<BreatheModal />
+		</div>
+	</div>
+</Dashboard>
+
+<!-- Orchestration: fetch, view switching, speak, file drop -->
+<script>
+	import { $agentData, $agents, $currentAgent, $speakState } from '../lib/stores';
+	import { parseAnima } from '../lib/parser';
+	import type { AgentSummary } from '../lib/types';
+
+	let lastAnima = '';
+	let lastIndexStr = '';
+
+	// --- View switching ---
+	type View = 'drop' | 'pool' | 'profile';
+
+	let currentView: View = 'drop';
+
+	function showView(view: View) {
+		if (view === currentView) return;
+		currentView = view;
+
+		const dz = document.getElementById('drop-zone')!;
+		const pool = document.getElementById('pool-home')!;
+		const profile = document.getElementById('agent-profile')!;
+
+		dz.classList.toggle('hidden', view !== 'drop');
+		pool.classList.toggle('hidden', view !== 'pool');
+		profile.classList.toggle('hidden', view !== 'profile');
+
+		window.scrollTo(0, 0);
+		if (view === 'pool') animateEntrance('pool-content');
+		if (view === 'profile') animateEntrance('profile-content');
+	}
+
+	function animateEntrance(containerId: string) {
+		requestAnimationFrame(() => {
+			document.getElementById(containerId)?.querySelectorAll(':scope > *').forEach((el, i) => {
+				const h = el as HTMLElement;
+				h.style.opacity = '0';
+				h.style.transform = 'translateY(12px)';
+				setTimeout(() => {
+					h.style.transition = 'opacity 0.5s ease-out, transform 0.4s ease-out';
+					h.style.opacity = '1';
+					h.style.transform = 'translateY(0)';
+				}, i * 80);
+			});
+		});
+	}
+
+	function updatePoolSummary(agents: AgentSummary[]) {
+		const el = document.getElementById('pool-summary');
+		if (!el) return;
+		const total = agents.reduce((s, a) => s + a.breaths, 0);
+		el.textContent = `${agents.length} agent${agents.length !== 1 ? 's' : ''} · ${total} breaths`;
+	}
+
+	// --- Fetch ---
+	async function fetchAgentList() {
+		try {
+			const res = await fetch('/api/state');
+			if (!res.ok) return;
+			const text = await res.text();
+
+			try {
+				const index: AgentSummary[] = JSON.parse(text);
+				if (!Array.isArray(index)) return;
+
+				const changed = text !== lastIndexStr;
+				if (changed) {
+					lastIndexStr = text;
+					$agents.set(index);
+				}
+
+				const current = $currentAgent.get();
+
+				// If current agent gone from index, clear selection
+				if (current && !index.find(a => a.key === current)) {
+					$currentAgent.set('');
+				}
+
+				if ($currentAgent.get()) {
+					// Agent selected → profile view
+					await fetchAgent($currentAgent.get());
+				} else if (index.length > 0) {
+					// Agents exist, none selected → pool home
+					updatePoolSummary(index);
+					showView('pool');
+
+					// Pool-level ambient: steward's color tints background
+					const steward = index.find(a => a.role === 'steward') || index[0];
+					const [h, s, l] = steward.hsl;
+					document.documentElement.style.setProperty('--soul-h', String(h));
+					document.documentElement.style.setProperty('--soul-s', s + '%');
+					document.documentElement.style.setProperty('--soul-l', l + '%');
+					const deep = document.getElementById('ambient-deep');
+					if (deep) deep.style.background = `radial-gradient(ellipse 120% 80% at 50% -10%, oklch(${l * 0.12}% 0.02 ${h}) 0%, transparent 70%)`;
+				}
+				// No agents → stay on drop zone
+			} catch {
+				// Legacy: raw anima text
+				if (text && text !== lastAnima) {
+					lastAnima = text;
+					applyAnima(text);
+				}
+			}
+		} catch {}
+	}
+
+	async function fetchAgent(key: string) {
+		try {
+			const res = await fetch(`/api/state?agent=${encodeURIComponent(key)}`);
+			if (!res.ok) return;
+			const raw = await res.text();
+			if (raw && raw !== lastAnima) {
+				lastAnima = raw;
+				try {
+					const payload = JSON.parse(raw);
+					applyAnima(payload.anima, payload.identity || '');
+				} catch {
+					applyAnima(raw);
+				}
+			}
+		} catch {}
+	}
+
+	function applyAnima(text: string, identity = '') {
+		const data = parseAnima(text, identity);
+
+		// Show profile view (canvases need dimensions)
+		showView('profile');
+
+		$agentData.set(data);
+
+		// Bridge for is:inline components (Body, Mind, Timeline)
+		(window as any).DATA = data;
+		const head = data.ticks[data.ticks.length - 1];
+		if (typeof (window as any).renderBody === 'function') (window as any).renderBody(data.ticks);
+		if (typeof (window as any).renderMind === 'function') (window as any).renderMind(head);
+		if (typeof (window as any).renderTimeline === 'function') (window as any).renderTimeline(data.ticks, data.hdr);
+	}
+
+	// --- Agent selection (from Constellation) ---
+	document.addEventListener('agent-select', ((e: CustomEvent) => {
+		const key = e.detail?.key;
+		if (!key) return;
+		$currentAgent.set(key);
+		history.pushState({ agent: key }, '', `/${key}`);
+		lastAnima = '';
+		fetchAgent(key);
+	}) as EventListener);
+
+	// --- Back to pool ---
+	document.getElementById('back-to-pool')?.addEventListener('click', () => {
+		$currentAgent.set('');
+		$agentData.set(null);
+		history.pushState({}, '', '/');
+		lastAnima = '';
+		updatePoolSummary($agents.get());
+		showView('pool');
+	});
+
+	// --- Browser back/forward ---
+	window.addEventListener('popstate', () => {
+		const key = location.pathname.replace(/^\//, '') || '';
+		if (key) {
+			$currentAgent.set(key);
+			lastAnima = '';
+			fetchAgent(key);
+		} else {
+			$currentAgent.set('');
+			$agentData.set(null);
+			lastAnima = '';
+			updatePoolSummary($agents.get());
+			showView('pool');
+		}
+	});
+
+	// --- Steward Voice ---
+	let currentAudio: HTMLAudioElement | null = null;
+
+	function stopSpeaking() {
+		if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+		speechSynthesis.cancel();
+		$speakState.set('idle');
+	}
+
+	function playPcm16(b64: string, onEnd: () => void) {
+		const raw = atob(b64);
+		const pcm = new Uint8Array(raw.length);
+		for (let i = 0; i < raw.length; i++) pcm[i] = raw.charCodeAt(i);
+
+		const sr = 24000, ch = 1, bps = 16;
+		const byteRate = sr * ch * (bps / 8);
+		const blockAlign = ch * (bps / 8);
+		const wavLen = 44 + pcm.length;
+		const wav = new ArrayBuffer(wavLen);
+		const v = new DataView(wav);
+		const w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+		w(0, 'RIFF'); v.setUint32(4, wavLen - 8, true); w(8, 'WAVE');
+		w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+		v.setUint16(22, ch, true); v.setUint32(24, sr, true);
+		v.setUint32(28, byteRate, true); v.setUint16(32, blockAlign, true);
+		v.setUint16(34, bps, true); w(36, 'data'); v.setUint32(40, pcm.length, true);
+		new Uint8Array(wav).set(pcm, 44);
+
+		const blob = new Blob([wav], { type: 'audio/wav' });
+		const url = URL.createObjectURL(blob);
+		const audio = new Audio(url);
+		currentAudio = audio;
+		audio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; onEnd(); };
+		audio.onerror = () => { URL.revokeObjectURL(url); currentAudio = null; onEnd(); };
+		audio.play();
+	}
+
+	function fallbackSpeak(text: string, onEnd: () => void) {
+		const utter = new SpeechSynthesisUtterance(text);
+		const voices = speechSynthesis.getVoices();
+		for (const p of ['Daniel', 'James', 'Aaron', 'Oliver']) {
+			const v = voices.find(v => v.name.includes(p) && v.lang.startsWith('en'));
+			if (v) { utter.voice = v; break; }
+		}
+		utter.rate = 0.9; utter.pitch = 0.9;
+		utter.onend = onEnd; utter.onerror = onEnd;
+		speechSynthesis.speak(utter);
+	}
+
+	async function stewardSpeak() {
+		if ($speakState.get() !== 'idle') { stopSpeaking(); return; }
+
+		const data = $agentData.get();
+		const agents = $agents.get();
+		const isPool = !data && agents.length > 1;
+
+		let reqBody: any;
+		if (isPool) {
+			reqBody = {
+				context: 'pool',
+				agents: agents.map(a => ({ name: a.name, breaths: a.breaths, accent: a.accent, hsl: a.hsl, aim: a.aim })),
+			};
+		} else if (data) {
+			const head = data.ticks[data.ticks.length - 1];
+			reqBody = {
+				context: 'agent',
+				agent: {
+					name: data.hdr.name,
+					breaths: data.hdr.breaths,
+					accent: data.hdr.accent,
+					hsl: head?.hsl || [0, 0, 50],
+					aim: head?.aim || '',
+					ticks: data.ticks.map(t => ({
+						hsl: t.hsl, shape: t.shape, drift: t.drift,
+						aim: t.aim, graph: t.graph,
+						note: t.note ? { p: t.note.p, q: t.note.q } : undefined,
+					})),
+				},
+			};
+		} else return;
+
+		$speakState.set('loading');
+
+		try {
+			const res = await fetch('/api/reflect', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(reqBody),
+			});
+
+			if (!res.ok) { console.error('Reflect error:', await res.text()); $speakState.set('idle'); return; }
+
+			const { text, audio, format } = await res.json();
+			if (!text) { $speakState.set('idle'); return; }
+
+			document.getElementById('speak-text')!.textContent = text;
+			$speakState.set('speaking');
+
+			const onEnd = () => $speakState.set('idle');
+			if (audio) playPcm16(audio, onEnd);
+			else fallbackSpeak(text, onEnd);
+		} catch (e) {
+			console.error('Speak failed:', e);
+			$speakState.set('idle');
+		}
+	}
+
+	// Wire speak buttons (profile + pool)
+	document.getElementById('speak-btn')?.addEventListener('click', stewardSpeak);
+	document.getElementById('pool-speak-btn')?.addEventListener('click', stewardSpeak);
+
+	// Pool speak bubble — mirror SpeakBubble behavior for pool context
+	const poolBubble = document.getElementById('pool-speak-bubble');
+	if (poolBubble) {
+		$speakState.subscribe(state => {
+			const btn = document.getElementById('pool-speak-btn');
+			if (!btn) return;
+			btn.classList.remove('loading', 'active');
+			const label = btn.querySelector('.speak-label');
+			if (state === 'loading') {
+				btn.classList.add('loading');
+				if (label) label.textContent = '...';
+			} else if (state === 'speaking') {
+				btn.classList.add('active');
+				if (label) label.textContent = 'stop';
+				// Show text in pool bubble
+				const speakText = document.getElementById('speak-text');
+				if (speakText && !$currentAgent.get()) {
+					poolBubble.innerHTML = `<div class="pool-speak-text">${speakText.textContent || ''}</div>`;
+					poolBubble.classList.remove('hidden');
+				}
+			} else {
+				if (label) label.textContent = 'speak';
+			}
+		});
+	}
+
+	// --- File drop fallback ---
+	const dz = document.getElementById('drop-zone')!;
+	const fi = document.getElementById('file-input') as HTMLInputElement;
+
+	dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
+	dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+	dz.addEventListener('drop', e => {
+		e.preventDefault(); dz.classList.remove('over');
+		const file = e.dataTransfer?.files[0];
+		if (file) loadFile(file);
+	});
+	fi.addEventListener('change', () => fi.files?.[0] && loadFile(fi.files[0]));
+	dz.addEventListener('click', () => fi.click());
+
+	function loadFile(f: File) {
+		const r = new FileReader();
+		r.onload = e => applyAnima(e.target!.result as string);
+		r.readAsText(f);
+	}
+
+	// --- Init ---
+	if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+	window.scrollTo(0, 0);
+
+	const pathAgent = location.pathname.replace(/^\//, '') || '';
+	if (pathAgent) $currentAgent.set(pathAgent);
+
+	fetchAgentList();
+	setInterval(fetchAgentList, 5000);
+</script>
+
+<style>
+	#drop-zone {
+		height: 100vh; display: flex; align-items: center; justify-content: center;
+		cursor: pointer; background: var(--bg);
+	}
+	#drop-zone.over { background: #08071a; }
+	.drop-inner { text-align: center; }
+	.drop-orb {
+		width: 80px; height: 80px; border-radius: 50%; margin: 0 auto 28px;
+		background: radial-gradient(circle at 38% 32%, hsl(253, 20%, 25%), hsl(253, 10%, 8%));
+		box-shadow: 0 0 60px hsla(253, 30%, 30%, 0.15), 0 0 120px hsla(253, 20%, 20%, 0.05);
+		animation: dormant 4s ease-in-out infinite;
+	}
+	#drop-zone:hover .drop-orb {
+		background: radial-gradient(circle at 38% 32%, hsl(253, 35%, 40%), hsl(253, 15%, 12%));
+		box-shadow: 0 0 60px hsla(253, 40%, 40%, 0.25), 0 0 120px hsla(253, 30%, 30%, 0.1);
+	}
+	@keyframes dormant { 0%, 100% { transform: scale(1); opacity: 0.6; } 50% { transform: scale(1.04); opacity: 0.85; } }
+	.drop-text { font-family: var(--serif); font-size: 16px; font-style: italic; color: var(--dim); letter-spacing: 0.2em; }
+	#file-input { display: none; }
+
+	#pool-home { max-width: 1000px; margin: 0 auto; padding: 72px 24px 80px; position: relative; }
+	#pool-content > * { position: relative; z-index: 1; }
+	#pool-header { text-align: center; margin-bottom: 48px; }
+
+	#agent-profile { max-width: 1000px; margin: 0 auto; padding: 40px 24px 80px; position: relative; }
+	#profile-content > * { position: relative; z-index: 1; }
+
+	.back-btn {
+		display: inline-flex; align-items: center; gap: 6px;
+		background: transparent; border: 1px solid #ffffff06; color: var(--dim);
+		padding: 6px 14px; border-radius: 20px; cursor: pointer;
+		font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em;
+		transition: all 0.3s; margin-bottom: 32px;
+	}
+	.back-btn:hover { border-color: var(--accent); color: var(--accent); }
+	.back-arrow { font-size: 13px; }
+
+	/* Zone separators */
+	.zone-label {
+		font-family: var(--serif); font-size: 12px; font-style: italic;
+		color: var(--dim); opacity: 0.55; letter-spacing: 0.3em;
+		text-transform: lowercase; margin-bottom: 24px;
+		padding-top: 8px; border-top: 1px solid #ffffff0a;
+	}
+
+	/* Zone: WHO */
+	#zone-who { margin-bottom: 56px; }
+
+	/* Zone: NOW — triptych */
+	#zone-now { margin-bottom: 56px; }
+	#triptych {
+		display: flex; flex-direction: column;
+		gap: 32px; margin-bottom: 32px;
+	}
+	#state-panels {
+		display: grid; grid-template-columns: 1fr 1fr;
+		gap: 20px;
+	}
+
+	/* Zone: IDENTITY */
+	#zone-identity { margin-bottom: 56px; }
+
+	/* Zone: HISTORY */
+	#zone-history { margin-bottom: 40px; }
+
+	#pool-speak-bubble:not(:empty) {
+		margin: 16px 0 8px;
+		background: rgba(10, 9, 22, 0.65);
+		backdrop-filter: blur(16px);
+		-webkit-backdrop-filter: blur(16px);
+		border: 1px solid var(--card-border, rgba(255, 255, 255, 0.04));
+		border-radius: 8px;
+		padding: 20px 24px;
+		animation: bubbleFade 0.4s ease-out;
+	}
+	.pool-speak-text {
+		font-family: var(--serif, 'Cormorant', serif);
+		font-size: 17px; font-style: italic; line-height: 1.7;
+		color: #dddbe8; letter-spacing: 0.01em;
+	}
+
+	@media (max-width: 900px) {
+		#triptych { gap: 24px; }
+	}
+	@media (max-width: 720px) {
+		#state-panels { grid-template-columns: 1fr; }
+	}
+</style>
+
+<style is:global>
+	.channel {
+		background: var(--card); border: 1px solid var(--card-border); border-radius: 8px;
+		padding: 24px; transition: border-color 0.3s;
+	}
+	.channel:hover { border-color: hsla(253, 20%, 40%, 0.25); }
+</style>

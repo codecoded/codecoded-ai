@@ -1,0 +1,291 @@
+---
+/**
+ * BreatheModal — trigger a breath for the current agent from the dashboard.
+ * Opens a modal with HSL sliders, shape controls, note pitch, and aim input.
+ */
+---
+
+<div id="breathe-overlay" class="breathe-overlay hidden">
+  <div class="breathe-modal">
+    <div class="breathe-header">
+      <span class="section-label" style="margin:0">breathe</span>
+      <button id="breathe-close" class="breathe-close">&times;</button>
+    </div>
+
+    <form id="breathe-form" class="breathe-form">
+      <div class="breathe-group">
+        <label class="breathe-label">domain hue <span id="hue-val" class="breathe-val">180</span></label>
+        <input type="range" id="breathe-hue" min="0" max="360" value="180" class="breathe-slider" />
+        <div class="breathe-hue-labels">
+          <span>sys</span><span>data</span><span>test</span><span>back</span><span>front</span><span>arch</span><span>gen</span><span>debug</span>
+        </div>
+      </div>
+
+      <div class="breathe-row">
+        <div class="breathe-group breathe-half">
+          <label class="breathe-label">focus <span id="focus-val" class="breathe-val">60</span>%</label>
+          <input type="range" id="breathe-focus" min="0" max="100" value="60" class="breathe-slider" />
+        </div>
+        <div class="breathe-group breathe-half">
+          <label class="breathe-label">vitality <span id="vitality-val" class="breathe-val">65</span>%</label>
+          <input type="range" id="breathe-vitality" min="0" max="100" value="65" class="breathe-slider" />
+        </div>
+      </div>
+
+      <div class="breathe-row">
+        <div class="breathe-group breathe-third">
+          <label class="breathe-label">breadth <span id="breadth-val" class="breathe-val">0.3</span></label>
+          <input type="range" id="breathe-breadth" min="0" max="100" value="30" class="breathe-slider" />
+        </div>
+        <div class="breathe-group breathe-third">
+          <label class="breathe-label">depth <span id="depth-val" class="breathe-val">0.5</span></label>
+          <input type="range" id="breathe-depth" min="0" max="100" value="50" class="breathe-slider" />
+        </div>
+        <div class="breathe-group breathe-third">
+          <label class="breathe-label">coupling <span id="coupling-val" class="breathe-val">0.7</span></label>
+          <input type="range" id="breathe-coupling" min="0" max="100" value="70" class="breathe-slider" />
+        </div>
+      </div>
+
+      <div class="breathe-row">
+        <div class="breathe-group breathe-half">
+          <label class="breathe-label">note pitch</label>
+          <select id="breathe-pitch" class="breathe-select">
+            <option value="C">C</option>
+            <option value="D" selected>D</option>
+            <option value="E">E</option>
+            <option value="F">F</option>
+            <option value="G">G</option>
+            <option value="A">A</option>
+            <option value="B">B</option>
+          </select>
+        </div>
+        <div class="breathe-group breathe-half">
+          <label class="breathe-label">aim</label>
+          <input type="text" id="breathe-aim" class="breathe-input" placeholder="next intent..." />
+        </div>
+      </div>
+
+      <button type="submit" id="breathe-submit" class="breathe-submit">breathe</button>
+      <div id="breathe-status" class="breathe-status"></div>
+    </form>
+  </div>
+</div>
+
+<script>
+  import { $agentData, $currentAgent } from '../lib/stores';
+
+  const overlay = document.getElementById('breathe-overlay')!;
+  const form = document.getElementById('breathe-form') as HTMLFormElement;
+  const status = document.getElementById('breathe-status')!;
+
+  // Slider value displays
+  const sliders: [string, string, (v: number) => string][] = [
+    ['breathe-hue', 'hue-val', v => String(v)],
+    ['breathe-focus', 'focus-val', v => String(v)],
+    ['breathe-vitality', 'vitality-val', v => String(v)],
+    ['breathe-breadth', 'breadth-val', v => (v / 100).toFixed(1)],
+    ['breathe-depth', 'depth-val', v => (v / 100).toFixed(1)],
+    ['breathe-coupling', 'coupling-val', v => (v / 100).toFixed(1)],
+  ];
+
+  for (const [sliderId, valId, fmt] of sliders) {
+    const slider = document.getElementById(sliderId) as HTMLInputElement;
+    const val = document.getElementById(valId)!;
+    slider.addEventListener('input', () => { val.textContent = fmt(+slider.value); });
+  }
+
+  // Open modal
+  document.addEventListener('breathe-open', () => {
+    const data = $agentData.get();
+    if (!data) return;
+
+    // Pre-fill from last breath
+    const last = data.ticks[data.ticks.length - 1];
+    if (last) {
+      (document.getElementById('breathe-hue') as HTMLInputElement).value = String(last.hsl[0]);
+      document.getElementById('hue-val')!.textContent = String(last.hsl[0]);
+      (document.getElementById('breathe-focus') as HTMLInputElement).value = String(last.hsl[1]);
+      document.getElementById('focus-val')!.textContent = String(last.hsl[1]);
+      (document.getElementById('breathe-vitality') as HTMLInputElement).value = String(last.hsl[2]);
+      document.getElementById('vitality-val')!.textContent = String(last.hsl[2]);
+      if (last.shape) {
+        (document.getElementById('breathe-breadth') as HTMLInputElement).value = String(Math.round(last.shape[0] * 100));
+        document.getElementById('breadth-val')!.textContent = last.shape[0].toFixed(1);
+        (document.getElementById('breathe-depth') as HTMLInputElement).value = String(Math.round(last.shape[1] * 100));
+        document.getElementById('depth-val')!.textContent = last.shape[1].toFixed(1);
+        (document.getElementById('breathe-coupling') as HTMLInputElement).value = String(Math.round(last.shape[2] * 100));
+        document.getElementById('coupling-val')!.textContent = last.shape[2].toFixed(1);
+      }
+    }
+
+    overlay.classList.remove('hidden');
+    status.textContent = '';
+  });
+
+  // Close
+  document.getElementById('breathe-close')?.addEventListener('click', () => overlay.classList.add('hidden'));
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.classList.add('hidden'); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.classList.add('hidden'); });
+
+  // Submit
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const agent = $currentAgent.get();
+    if (!agent) return;
+
+    const hue = (document.getElementById('breathe-hue') as HTMLInputElement).value;
+    const focus = (document.getElementById('breathe-focus') as HTMLInputElement).value;
+    const vitality = (document.getElementById('breathe-vitality') as HTMLInputElement).value;
+    const breadth = (+((document.getElementById('breathe-breadth') as HTMLInputElement).value) / 100).toFixed(1);
+    const depth = (+((document.getElementById('breathe-depth') as HTMLInputElement).value) / 100).toFixed(1);
+    const coupling = (+((document.getElementById('breathe-coupling') as HTMLInputElement).value) / 100).toFixed(1);
+    const pitch = (document.getElementById('breathe-pitch') as HTMLSelectElement).value;
+    const aim = (document.getElementById('breathe-aim') as HTMLInputElement).value;
+
+    const hsl = `${hue}.${focus}.${vitality}`;
+    const note = `${pitch}4.M.60.1.2.100`;
+    const shape = `${breadth}/${depth}/${coupling}`;
+
+    const btn = document.getElementById('breathe-submit') as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = 'breathing...';
+    status.textContent = '';
+
+    try {
+      const res = await fetch('/api/breathe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agent, hsl, note, shape, aim: aim || undefined }),
+      });
+
+      const data = await res.json();
+      if (data.ok) {
+        status.textContent = `breath ${data.breath ?? ''} recorded`;
+        status.style.color = '#2d8a4e';
+        setTimeout(() => {
+          overlay.classList.add('hidden');
+          // Trigger data refresh
+          window.location.reload();
+        }, 1200);
+      } else {
+        status.textContent = data.error || 'breath failed';
+        status.style.color = '#c84040';
+      }
+    } catch (err: any) {
+      status.textContent = err.message;
+      status.style.color = '#c84040';
+    }
+
+    btn.disabled = false;
+    btn.textContent = 'breathe';
+  });
+</script>
+
+<style is:global>
+  .breathe-overlay {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(4, 3, 12, 0.85);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: 200; display: flex; align-items: center; justify-content: center;
+    animation: breatheIn 0.25s ease-out;
+  }
+  .breathe-overlay.hidden { display: none; }
+
+  @keyframes breatheIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  .breathe-modal {
+    background: var(--card, #0d0c1a);
+    border: 1px solid var(--card-border, #ffffff08);
+    border-radius: 12px; padding: 28px 32px;
+    width: 90%; max-width: 480px;
+    animation: breatheSlide 0.3s ease-out;
+  }
+
+  @keyframes breatheSlide {
+    from { transform: translateY(20px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+
+  .breathe-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 20px;
+  }
+
+  .breathe-close {
+    background: none; border: none; color: var(--dim);
+    font-size: 22px; cursor: pointer; padding: 0 4px;
+    transition: color 0.2s;
+  }
+  .breathe-close:hover { color: #fff; }
+
+  .breathe-form { display: flex; flex-direction: column; gap: 16px; }
+
+  .breathe-group { display: flex; flex-direction: column; gap: 6px; }
+  .breathe-row { display: flex; gap: 16px; }
+  .breathe-half { flex: 1; }
+  .breathe-third { flex: 1; }
+
+  .breathe-label {
+    font-size: 11px; font-family: var(--mono);
+    color: var(--dim); letter-spacing: 0.1em;
+  }
+
+  .breathe-val { color: var(--text); opacity: 0.8; }
+
+  .breathe-slider {
+    width: 100%; height: 4px; -webkit-appearance: none;
+    appearance: none; background: #ffffff12; border-radius: 2px;
+    outline: none; cursor: pointer;
+  }
+  .breathe-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px;
+    border-radius: 50%; background: var(--accent, #59ee77);
+    cursor: pointer; border: none;
+  }
+
+  .breathe-hue-labels {
+    display: flex; justify-content: space-between;
+    font-size: 8px; font-family: var(--mono);
+    color: var(--dim); opacity: 0.5; letter-spacing: 0.05em;
+  }
+
+  .breathe-select {
+    background: #ffffff08; border: 1px solid #ffffff10;
+    border-radius: 4px; padding: 6px 10px;
+    color: var(--text); font-family: var(--mono);
+    font-size: 13px; outline: none; cursor: pointer;
+  }
+
+  .breathe-input {
+    background: #ffffff08; border: 1px solid #ffffff10;
+    border-radius: 4px; padding: 6px 10px;
+    color: var(--text); font-size: 13px;
+    font-family: var(--mono); outline: none; width: 100%;
+  }
+  .breathe-input::placeholder { color: var(--dim); opacity: 0.5; }
+  .breathe-input:focus, .breathe-select:focus { border-color: var(--accent, #59ee77); }
+
+  .breathe-submit {
+    margin-top: 8px; padding: 10px 24px;
+    background: transparent; border: 1px solid var(--accent, #59ee77);
+    color: var(--accent, #59ee77); border-radius: 24px;
+    font-family: var(--mono); font-size: 13px;
+    letter-spacing: 0.12em; cursor: pointer;
+    transition: all 0.3s;
+  }
+  .breathe-submit:hover {
+    background: color-mix(in srgb, var(--accent, #59ee77) 10%, transparent);
+    box-shadow: 0 0 20px color-mix(in srgb, var(--accent, #59ee77) 20%, transparent);
+  }
+  .breathe-submit:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .breathe-status {
+    font-size: 12px; font-family: var(--mono);
+    text-align: center; letter-spacing: 0.06em; min-height: 18px;
+  }
+</style>

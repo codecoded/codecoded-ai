@@ -1,0 +1,74 @@
+---
+/**
+ * SpeakBubble — frosted glass speech display for steward voice.
+ * Hidden by default; shown when $speakState becomes 'speaking'.
+ */
+---
+
+<div id="speak-bubble" class="hidden">
+  <div id="speak-text"></div>
+</div>
+
+<script>
+  import { $speakState } from '../lib/stores';
+
+  const bubble = document.getElementById('speak-bubble')!;
+  const btn = document.getElementById('speak-btn');
+
+  $speakState.subscribe(state => {
+    if (!btn) return;
+
+    btn.classList.remove('loading', 'active');
+
+    if (state === 'loading') {
+      btn.classList.add('loading');
+      const label = btn.querySelector('.speak-label');
+      if (label) label.textContent = '...';
+      bubble.classList.add('hidden');
+    } else if (state === 'speaking') {
+      btn.classList.add('active');
+      const label = btn.querySelector('.speak-label');
+      if (label) label.textContent = 'stop';
+      bubble.classList.remove('hidden');
+    } else {
+      const label = btn.querySelector('.speak-label');
+      if (label) label.textContent = 'speak';
+      // Keep bubble visible after speaking so text stays readable
+    }
+  });
+</script>
+
+<style>
+  #speak-bubble {
+    margin-top: 16px;
+    margin-bottom: 8px;
+    background: rgba(10, 9, 22, 0.65);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--card-border, rgba(255, 255, 255, 0.04));
+    border-radius: 8px;
+    padding: 20px 24px;
+    font-family: var(--serif, 'Cormorant', serif);
+    font-size: 17px;
+    font-style: italic;
+    line-height: 1.7;
+    color: #dddbe8;
+    letter-spacing: 0.01em;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+    animation: bubbleFade 0.4s ease-out;
+    transition: border-color 0.4s;
+  }
+
+  /* Accent border glow when actively speaking */
+  #speak-bubble:not(.hidden) {
+    border-color: color-mix(in srgb, var(--accent, #59ee77) 25%, transparent);
+    box-shadow:
+      0 8px 32px rgba(0, 0, 0, 0.25),
+      0 0 24px color-mix(in srgb, var(--accent, #59ee77) 10%, transparent);
+  }
+
+  @keyframes bubbleFade {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+</style>

@@ -1,0 +1,138 @@
+---
+/**
+ * HealthPanel — visual health dashboard for all agents.
+ * Fetches /api/health and shows score bars with action indicators.
+ */
+---
+
+<section class="channel" id="health-panel">
+  <div class="section-label">health</div>
+  <div id="health-grid"></div>
+</section>
+
+<script>
+  interface AgentHealth {
+    agent: string;
+    score: number;
+    reasons: string[];
+    action: 'none' | 'internal' | 'proactive';
+  }
+
+  const grid = document.getElementById('health-grid')!;
+  const section = document.getElementById('health-panel')!;
+
+  function scoreColor(s: number): string {
+    if (s < 0.35) return '#2d8a4e';
+    if (s < 0.6) return '#c89420';
+    return '#c84040';
+  }
+
+  function actionLabel(a: string): string {
+    if (a === 'proactive') return '⚡ proactive';
+    if (a === 'internal') return '◉ observing';
+    return '✓ healthy';
+  }
+
+  function actionColor(a: string): string {
+    if (a === 'proactive') return '#c84040';
+    if (a === 'internal') return '#c89420';
+    return '#2d8a4e';
+  }
+
+  async function fetchHealth() {
+    try {
+      const res = await fetch('/api/health');
+      if (!res.ok) return;
+      const data: AgentHealth[] = await res.json();
+      if (!data.length) { section.classList.add('hidden'); return; }
+      section.classList.remove('hidden');
+
+      grid.innerHTML = data.map(h => {
+        const pct = Math.round(h.score * 100);
+        const col = scoreColor(h.score);
+        return `
+          <div class="health-card">
+            <div class="health-top">
+              <span class="health-name">${h.agent}</span>
+              <span class="health-action" style="color:${actionColor(h.action)}">${actionLabel(h.action)}</span>
+            </div>
+            <div class="health-bar-bg">
+              <div class="health-bar-fill" style="width:${pct}%;background:${col}"></div>
+            </div>
+            <div class="health-score">${h.score.toFixed(2)}</div>
+            ${h.reasons.length ? `<div class="health-reasons">${h.reasons.map(r =>
+              `<span class="health-reason">${r}</span>`
+            ).join('')}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+    } catch {}
+  }
+
+  fetchHealth();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) fetchHealth();
+  });
+</script>
+
+<style is:global>
+  #health-panel { margin-top: 32px; }
+  #health-panel.hidden { display: none; }
+
+  #health-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .health-card {
+    padding: 14px 16px; border-radius: 6px;
+    border: 1px solid #ffffff08; background: #ffffff04;
+    transition: background 0.2s;
+  }
+  .health-card:hover { background: #ffffff08; }
+
+  .health-top {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 10px;
+  }
+
+  .health-name {
+    font-family: var(--mono); font-size: 13px;
+    color: #e4e0f8; letter-spacing: 0.06em;
+  }
+
+  .health-action {
+    font-size: 10px; font-family: var(--mono);
+    letter-spacing: 0.08em;
+  }
+
+  .health-bar-bg {
+    width: 100%; height: 6px; border-radius: 3px;
+    background: #ffffff0a; overflow: hidden;
+  }
+
+  .health-bar-fill {
+    height: 100%; border-radius: 3px;
+    transition: width 0.5s ease-out;
+    box-shadow: 0 0 8px currentColor;
+  }
+
+  .health-score {
+    font-size: 10px; font-family: var(--mono);
+    color: var(--dim); margin-top: 8px; letter-spacing: 0.1em;
+  }
+
+  .health-reasons {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px;
+  }
+
+  .health-reason {
+    font-size: 9px; font-family: var(--mono);
+    padding: 3px 8px; border-radius: 3px;
+    background: #ffffff08; color: var(--dim);
+    border: 1px solid #ffffff12; letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+</style>

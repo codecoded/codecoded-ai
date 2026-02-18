@@ -1,0 +1,125 @@
+---
+/**
+ * IdentityChannel — renders identity.md prose as a readable profile section.
+ * Shows voice, values, approach, edges — who this agent is in plain language.
+ */
+---
+
+<section id="identity-section" class="channel">
+	<div class="section-label">identity</div>
+	<div id="identity-arc"></div>
+	<div id="identity-prose" class="collapsed"></div>
+	<button type="button" id="identity-toggle" class="id-toggle">read more</button>
+</section>
+
+<script>
+	import { $agentData } from '../lib/stores';
+
+	const proseEl = document.getElementById('identity-prose')!;
+
+	const arcEl = document.getElementById('identity-arc')!;
+
+	function renderIdentity() {
+		const data = $agentData.get();
+		if (!data?.identity) { proseEl.innerHTML = ''; arcEl.innerHTML = ''; return; }
+
+		// Growth arc
+		if (data.hdr.arc) {
+			arcEl.innerHTML = `<blockquote class="arc-quote">${data.hdr.arc}${data.hdr.arcBreath ? `<span class="arc-ref">breath ${data.hdr.arcBreath}</span>` : ''}</blockquote>`;
+		} else {
+			arcEl.innerHTML = '';
+		}
+
+		// Parse markdown sections from identity.md
+		const sections: { heading: string; body: string }[] = [];
+		let current: { heading: string; body: string } | null = null;
+
+		for (const line of data.identity.split('\n')) {
+			if (line.startsWith('## ')) {
+				if (current) sections.push(current);
+				current = { heading: line.replace(/^##\s+/, '').trim(), body: '' };
+			} else if (current) {
+				current.body += line + '\n';
+			}
+		}
+		if (current) sections.push(current);
+
+		// Skip empty and operational sections
+		const skip = new Set(['steward notes']);
+		proseEl.innerHTML = sections
+			.filter(s => s.body.trim() && !skip.has(s.heading.toLowerCase()))
+			.map(s => `
+				<div class="id-block">
+					<span class="id-heading">${s.heading}</span>
+					<p class="id-body">${s.body.trim()}</p>
+				</div>
+			`).join('');
+	}
+
+	$agentData.subscribe(renderIdentity);
+
+	const toggle = document.getElementById('identity-toggle')!;
+	toggle.addEventListener('click', () => {
+		const isCollapsed = proseEl.classList.contains('collapsed');
+		proseEl.classList.toggle('collapsed');
+		toggle.textContent = isCollapsed ? 'collapse' : 'read more';
+	});
+</script>
+
+<style is:global>
+	#identity-section { margin-bottom: 40px; }
+
+	.arc-quote {
+		font-family: var(--serif); font-size: 16px; font-style: italic;
+		color: var(--text); opacity: 0.7; line-height: 1.7;
+		margin: 12px 0 20px; padding: 12px 20px;
+		border-left: 2px solid color-mix(in srgb, var(--accent, #59ee77) 30%, transparent);
+		background: #ffffff03; border-radius: 0 6px 6px 0;
+	}
+	.arc-ref {
+		display: block; font-size: 10px; font-family: var(--mono);
+		color: var(--dim); opacity: 0.5; margin-top: 6px;
+		letter-spacing: 0.1em; font-style: normal;
+	}
+
+	#identity-prose {
+		display: grid; grid-template-columns: 1fr 1fr;
+		gap: 20px 32px; margin-top: 16px;
+	}
+
+	.id-block { }
+
+	.id-heading {
+		display: block;
+		font-family: var(--serif); font-size: 12px; font-style: italic;
+		color: var(--dim); opacity: 0.6; letter-spacing: 0.15em;
+		margin-bottom: 6px; text-transform: lowercase;
+	}
+
+	.id-body {
+		font-size: 13px; line-height: 1.7; color: var(--text);
+		opacity: 0.75; margin: 0;
+	}
+
+	#identity-prose.collapsed {
+		max-height: 0; overflow: hidden; margin-top: 0;
+		transition: max-height 0.4s ease-out, margin-top 0.3s ease-out;
+	}
+	#identity-prose:not(.collapsed) {
+		max-height: 2000px;
+		transition: max-height 0.5s ease-in, margin-top 0.3s ease-in;
+	}
+
+	.id-toggle {
+		display: block; margin: 12px 0 0;
+		background: transparent; border: 1px solid #ffffff08; color: var(--dim);
+		padding: 5px 16px; border-radius: 16px; cursor: pointer;
+		font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em;
+		transition: all 0.3s;
+	}
+	.id-toggle:hover { border-color: var(--accent); color: var(--accent); }
+
+	@media (max-width: 600px) {
+		#identity-prose { grid-template-columns: 1fr; }
+	}
+</style>

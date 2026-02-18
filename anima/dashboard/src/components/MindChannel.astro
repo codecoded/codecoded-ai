@@ -1,0 +1,99 @@
+---
+---
+
+<div class="channel" id="ch-mind">
+	<div class="section-label" title="Tensions = contradictions being held · Decisions = resolved choices · Open = unresolved questions. Age counts breaths since identified.">mind</div>
+	<div id="mind-tensions"></div>
+	<div id="mind-nodes"></div>
+	<div id="mind-aim"></div>
+</div>
+
+<script is:inline>
+function slugToLabel(slug) {
+	return slug.replace(/-/g, ' ');
+}
+
+function cleanAim(aim) {
+	return aim.replace(/\s*--\w+\s+\S+/g, '').trim();
+}
+
+function renderMind(t) {
+	if (!t) return;
+	const el = document.getElementById('mind-nodes');
+	const aim = document.getElementById('mind-aim');
+	const tensionEl = document.getElementById('mind-tensions');
+
+	// Tensions from header
+	const hdr = window.DATA?.hdr;
+	if (hdr?.tension && tensionEl) {
+		tensionEl.innerHTML = hdr.tension.split(',').map(function(entry) {
+			var t = entry.trim();
+			if (!t) return '';
+			var parts = t.split(':');
+			if (parts.length < 2) return '';
+			// name is always first, age is always last
+			var name = parts[0].trim().replace(/-/g, ' ');
+			var age = parts[parts.length - 1].trim();
+			return '<div class="mnode mnode-tension"><span class="mname">' + name + '</span><span class="mstatus">held · ' + age + '</span></div>';
+		}).join('');
+	} else if (tensionEl) {
+		tensionEl.innerHTML = '';
+	}
+
+	if (t.graph) {
+		el.innerHTML = t.graph.split(',').map(n => {
+			const ci = n.lastIndexOf(':');
+			const name = slugToLabel(n.substring(0, ci));
+			const st = n.substring(ci+1);
+			const sm = { D:'done', A:'active', N:'next', '?':'open', B:'blocked' };
+			const sc = st === '?' ? 'open' : st;
+			return `<div class="mnode mnode-${sc}"><span class="mname">${name}</span><span class="mstatus">${sm[st]||st}</span></div>`;
+		}).join('');
+	} else {
+		el.innerHTML = '<div class="mind-empty">no nodes yet</div>';
+	}
+
+	if (t.aim) {
+		aim.innerHTML = `<span class="aim-arrow">\u2192</span> ${cleanAim(t.aim)}`;
+	}
+}
+</script>
+
+<style is:global>
+	#mind-nodes { display:flex; flex-direction:column; gap:6px; }
+	.mnode {
+		display:flex; justify-content:space-between; align-items:center; gap:12px;
+		padding:8px 12px; border-radius:4px; font-size:13px;
+		border:1px solid #ffffff08; transition:0.2s;
+	}
+	.mnode .mname { flex:1; }
+	.mnode:hover { background:#ffffff0a; }
+	.mname { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+	.mstatus {
+		font-size:9px; flex-shrink:0; letter-spacing:0.1em; text-transform:uppercase;
+		font-family:var(--mono); padding:3px 8px; border-radius:3px;
+		background:#ffffff18; color:var(--dim); border:1px solid #ffffff10;
+	}
+	.mnode-D { border-left:2px solid #2d8a4e60; }
+	.mnode-D .mname { color:#5dc97e; }
+	.mnode-D .mstatus { color:#3d9a5e; background:#2d8a4e20; border-color:#2d8a4e30; }
+	.mnode-A { border-left:2px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+	.mnode-A .mname { color:var(--accent); }
+	.mnode-N { border-left:2px solid #4e7eff45; }
+	.mnode-N .mname { color:#6090ff; }
+	.mnode-open { border-left:2px solid #ffaa2245; }
+	.mnode-open .mname { color:#ffcc55; }
+	.mnode-open .mstatus { color:#ddaa22; background:#ffaa2218; border-color:#ffaa2228; }
+	.mnode-tension { border-left:2px solid #bb66ff35; }
+	.mnode-tension .mname { color:#cc88ff; }
+	.mnode-tension .mstatus { color:#aa77dd; background:#bb66ff15; border-color:#bb66ff25; }
+	#mind-tensions:not(:empty) { margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid var(--card-border); }
+	.mnode-B { border-left:2px solid #ff445545; }
+	.mnode-B .mname { color:#ff6677; }
+	#mind-aim {
+		margin-top:16px; font-size:13px; padding-top:12px;
+		border-top:1px solid var(--card-border);
+	}
+	.aim-arrow { color:var(--accent); font-weight:500; }
+	.mind-empty { color:var(--dim); font-style:italic; font-family:var(--serif); font-size:14px; opacity:0.5; }
+</style>

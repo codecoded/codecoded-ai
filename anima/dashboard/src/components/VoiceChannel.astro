@@ -1,0 +1,126 @@
+---
+/**
+ * VoiceChannel — displays the agent's voice fields: style, biases, samples, policy.
+ * These emerge from arc synthesis — they're the behavioral phenotype.
+ */
+---
+
+<section id="voice-section" class="channel hidden">
+	<div class="section-label">voice</div>
+	<div id="voice-content"></div>
+</section>
+
+<script>
+	import { $agentData } from '../lib/stores';
+
+	function parseSamples(raw: string): { tag: string; text: string }[] {
+		const out: { tag: string; text: string }[] = [];
+		const re = /\[(\w+)\]\s*/g;
+		let last: { tag: string; start: number } | null = null;
+		let m: RegExpExecArray | null;
+		while ((m = re.exec(raw)) !== null) {
+			if (last) out.push({ tag: last.tag, text: raw.substring(last.start, m.index).trim() });
+			last = { tag: m[1], start: m.index + m[0].length };
+		}
+		if (last) out.push({ tag: last.tag, text: raw.substring(last.start).trim() });
+		return out;
+	}
+
+	function render() {
+		const data = $agentData.get();
+		const section = document.getElementById('voice-section')!;
+		const content = document.getElementById('voice-content')!;
+
+		if (!data) { section.classList.add('hidden'); return; }
+		const { hdr } = data;
+
+		const hasVoice = hdr.style || hdr.biases || hdr.samples || hdr.policy;
+		if (!hasVoice) { section.classList.add('hidden'); return; }
+
+		section.classList.remove('hidden');
+		const accent = hdr.accent || '#59ee77';
+		let html = '';
+
+		if (hdr.style) {
+			html += `<div class="voice-block"><span class="voice-heading">style</span><p class="voice-body">${hdr.style}</p></div>`;
+		}
+
+		if (hdr.biases) {
+			html += `<div class="voice-block"><span class="voice-heading">biases</span><p class="voice-body">${hdr.biases}</p></div>`;
+		}
+
+		if (hdr.policy) {
+			html += `<div class="voice-block"><span class="voice-heading">policy</span><p class="voice-body">${hdr.policy}</p></div>`;
+		}
+
+		if (hdr.samples) {
+			const samples = parseSamples(hdr.samples);
+			if (samples.length) {
+				html += `<div class="voice-block voice-samples"><span class="voice-heading">samples</span><div class="samples-grid">`;
+				html += samples.map(s =>
+					`<div class="sample-entry"><span class="sample-tag" style="color:${accent}">${s.tag}</span><span class="sample-text">${s.text}</span></div>`
+				).join('');
+				html += `</div></div>`;
+			}
+		}
+
+		content.innerHTML = html;
+	}
+
+	$agentData.subscribe(render);
+</script>
+
+<style is:global>
+	#voice-section.hidden { display: none; }
+	#voice-section { margin-bottom: 40px; }
+
+	#voice-content {
+		display: grid; grid-template-columns: 1fr 1fr;
+		gap: 20px 32px; margin-top: 16px;
+	}
+
+	.voice-block { }
+
+	.voice-samples {
+		grid-column: 1 / -1;
+	}
+
+	.voice-heading {
+		display: block;
+		font-family: var(--serif); font-size: 12px; font-style: italic;
+		color: var(--dim); opacity: 0.6; letter-spacing: 0.15em;
+		margin-bottom: 6px; text-transform: lowercase;
+	}
+
+	.voice-body {
+		font-size: 13px; line-height: 1.7; color: var(--text);
+		opacity: 0.75; margin: 0;
+	}
+
+	.samples-grid {
+		display: flex; flex-direction: column; gap: 8px;
+	}
+
+	.sample-entry {
+		display: flex; align-items: baseline; gap: 10px;
+		padding: 6px 10px; border-radius: 4px;
+		border: 1px solid #ffffff06; transition: background 0.2s;
+	}
+	.sample-entry:hover { background: #ffffff06; }
+
+	.sample-tag {
+		font-family: var(--mono); font-size: 10px;
+		letter-spacing: 0.1em; text-transform: uppercase;
+		flex-shrink: 0; min-width: 64px;
+		opacity: 0.8;
+	}
+
+	.sample-text {
+		font-size: 13px; line-height: 1.6; color: var(--text);
+		opacity: 0.7; font-family: var(--serif); font-style: italic;
+	}
+
+	@media (max-width: 600px) {
+		#voice-content { grid-template-columns: 1fr; }
+	}
+</style>
